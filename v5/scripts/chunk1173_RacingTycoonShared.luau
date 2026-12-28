@@ -1,0 +1,731 @@
+-- Racing Tycoon v3 server — chunk 2: upgrades, garage loop and drivers monitor.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ServerStorage = game:GetService("ServerStorage")
+local Shared = require(ReplicatedStorage:WaitForChild("RacingTycoonShared"))
+local HttpService = game:GetService("HttpService")
+local DataStoreService = game:GetService("DataStoreService")
+local dataStore = nil
+if game.GameId ~= 0 then local ok, value = pcall(function() return DataStoreService:GetDataStore(Shared.DATASTORE_NAME) end); if ok then dataStore = value end end
+local LOCAL_STORE_URL = "http://127.0.0.1:51877"
+local world = Workspace:WaitForChild("RacingTycoonWorld")
+local lotsFolder = world:WaitForChild("Lots")
+local waypointsFolder = world:WaitForChild("Waypoints")
+local lotTemplateLeft = ServerStorage:WaitForChild("LotTemplateLeft")
+local lotTemplateRight = ServerStorage:WaitForChild("LotTemplateRight")
+local kioskTemplate = ServerStorage:WaitForChild("ClaimKioskTemplate")
+local UP = Vector3.new(0, 1, 0)
+local TRACK_LENGTH = world:GetAttribute("TrackLength") or 1267.2
+local JOB_ID = game.JobId
+if JOB_ID == "" then JOB_ID = HttpService:GenerateGUID(false) end
+local LANE_OFFSETS = { -4.5, -1.5, 1.5, 4.5 }
+
+local function ensureRemoteEvent(name)
+	local folder = ReplicatedStorage:FindFirstChild("RacingTycoonRemotes")
+	if not folder then folder = Instance.new("Folder"); folder.Name = "RacingTycoonRemotes"; folder.Parent = ReplicatedStorage end
+	local remote = folder:FindFirstChild(name)
+	if not remote then remote = Instance.new("RemoteEvent"); remote.Name = name; remote.Parent = folder end
+	return remote
+end
+local actionRemote = ensureRemoteEvent("ActionRequest")
+local stateRemote = ensureRemoteEvent("StateUpdated")
+local panelOpened = ensureRemoteEvent("PanelOpened")
+local fxEvent = ensureRemoteEvent("FxEvent")
+
+local waypointItems = {}
+for _, wp in ipairs(waypointsFolder:GetChildren()) do
+	if wp:IsA("BasePart") then table.insert(waypointItems, { pos = wp.Position, order = wp:GetAttribute("Order") or 0 }) end
+end
+table.sort(waypointItems, function(a, b) return a.order < b.order end)
+local trackPoints = {}
+for i, item in ipairs(waypointItems) do trackPoints[i] = item.pos end
+local TRACK_POINT_COUNT = #trackPoints
+local trackSegLengths = {}
+for i = 1, TRACK_POINT_COUNT do trackSegLengths[i] = (trackPoints[i % TRACK_POINT_COUNT + 1] - trackPoints[i]).Magnitude end
+local trackCumulative = {}
+local TRACK_TOTAL = 0
+for i = 1, TRACK_POINT_COUNT do trackCumulative[i] = TRACK_TOTAL; TRACK_TOTAL = TRACK_TOTAL + trackSegLengths[i] end
+local finishS = nil
+local finishPlane = world:FindFirstChild("FinishPlane", true)
+if finishPlane and TRACK_POINT_COUNT >= 2 then
+	local p = finishPlane.Position; local flatP = Vector3.new(p.X, 0, p.Z)
+	local bestDist, bestS = math.huge, nil
+	for i = 1, TRACK_POINT_COUNT do
+		local a = trackPoints[i]; local b = trackPoints[i % TRACK_POINT_COUNT + 1]
+		local flatA = Vector3.new(a.X, 0, a.Z); local flatB = Vector3.new(b.X, 0, b.Z); local ab = flatB - flatA
+		local t = 0
+		if ab.Magnitude > 0.001 then t = math.clamp((flatP - flatA):Dot(ab) / ab.Magnitude ^ 2, 0, 1) end
+		local d = ((flatA + ab * t) - flatP).Magnitude
+		if d < bestDist then bestDist = d; bestS = trackCumulative[i] + t * trackSegLengths[i] end
+	end
+	if bestS and bestDist <= 30 then finishS = bestS end
+end
+local function trackIndexForPoint(x, z)
+	local target = Vector3.new(x, trackPoints[1].Y, z); local index, best = 1, math.huge
+	for i, p in ipairs(trackPoints) do local d = (p - target).Magnitude; if d < best then best = d; index = i end end
+	return index
+end
+local lots = {}
+for _, lot in ipairs(lotsFolder:GetChildren()) do
+	if lot:IsA("Model") and lot:GetAttribute("LotIndex") then table.insert(lots, lot) end
+end
+table.sort(lots, function(a, b) return (a:GetAttribute("LotIndex") or 0) < (b:GetAttribute("LotIndex") or 0) end)
+local states = {}
+local tryClaim
+
+local function playerStoreKey(player) return "Player_" .. tostring(player.UserId) end
+local function newDefaultData()
+	return { version = Shared.VERSION, cash = Shared.STARTING_CASH, cars = { { id = "c1", tier = 1, level = 1, speed = Shared.TIERS[1].speed, income = Shared.TIERS[1].income, laps = 0, totalEarned = 0 } }, lotClaim = 0, pityEpic = 0, pityLegendary = 0, lastLogout = 0, nextCarId = 2 }
+end
+local function normalizeData(raw)
+	if type(raw) ~= "table" then return nil end
+	local data = {
+		version = Shared.VERSION,
+		cash = Shared.round2(Shared.safeNumber(raw.cash, Shared.STARTING_CASH, 0, Shared.MAX_CASH)),
+		cars = {},
+		lotClaim = math.floor(Shared.safeNumber(raw.lotClaim, 0, 0, 1e9)),
+		pityEpic = math.floor(Shared.safeNumber(raw.pityEpic, 0, 0, 1e9)),
+		pityLegendary = math.floor(Shared.safeNumber(raw.pityLegendary, 0, 0, 1e9)),
+		lastLogout = math.floor(Shared.safeNumber(raw.lastLogout, 0, 0, 1e15)),
+		nextCarId = math.floor(Shared.safeNumber(raw.nextCarId, 2, 2, 1e9)),
+	}
+	if type(raw.cars) == "table" then
+		for i, rec in ipairs(raw.cars) do
+			if type(rec) == "table" then
+				local tier = math.clamp(math.floor(Shared.safeNumber(rec.tier, 1, 1, #Shared.TIERS)), 1, #Shared.TIERS)
+				local def = Shared.TIERS[tier]
+				local id = tostring(rec.id or ("c" .. i)); if id == "" then id = "c" .. i end; if #id > Shared.MAX_ID_LENGTH then id = string.sub(id, 1, Shared.MAX_ID_LENGTH) end
+				table.insert(data.cars, { id = id, tier = tier, level = math.max(1, math.floor(Shared.safeNumber(rec.level, 1, 1, 1e9))), speed = Shared.safeNumber(rec.speed, def.speed, 1, 1e9), income = Shared.safeNumber(rec.income, def.income, 1, 1e9), laps = math.max(0, math.floor(Shared.safeNumber(rec.laps, 0, 0, 1e15))), totalEarned = Shared.round2(Shared.safeNumber(rec.totalEarned, 0, 0, Shared.MAX_CASH)) })
+			end
+		end
+	end
+	if #data.cars == 0 then
+		local starter = Shared.TIERS[1]
+		table.insert(data.cars, { id = "c1", tier = 1, level = 1, speed = starter.speed, income = starter.income, laps = 0, totalEarned = 0 })
+	end
+	while #data.cars > Shared.MAX_CARS do table.remove(data.cars) end
+	local maxId = 1
+	for _, rec in ipairs(data.cars) do local n = tonumber(tostring(rec.id):match("%d+")) or 0; if n > maxId then maxId = n end end
+	if data.nextCarId <= maxId then data.nextCarId = maxId + 1 end
+	return data
+end
+local function localSaveAttrName(player) return "_LocalSave_" .. tostring(player.UserId) end
+local function lockKey(player) return "Lock_" .. tostring(player.UserId) end
+local function acquireSessionLock(player)
+	if not dataStore then return true end
+	for attempt = 1, Shared.LOCK_RETRIES do
+		local blocked = false
+		local ok = pcall(function()
+			return dataStore:UpdateAsync(lockKey(player), function(old)
+				local now = os.time()
+				if type(old) == "table" and type(old.jobId) == "string" and old.jobId ~= "" and old.jobId ~= JOB_ID and type(old.time) == "number" and (now - old.time) < Shared.LOCK_TTL then
+					blocked = true; return nil
+				end
+				blocked = false; return { jobId = JOB_ID, time = now }
+			end)
+		end)
+		if ok and not blocked then return true end
+		task.wait(0.5 * attempt)
+	end
+	return false
+end
+local function refreshSessionLock(player)
+	if not dataStore then return end
+	pcall(function()
+		dataStore:UpdateAsync(lockKey(player), function(old)
+			return { jobId = JOB_ID, time = os.time() }
+		end)
+	end)
+end
+local function releaseSessionLock(player)
+	if not dataStore then return end
+	pcall(function()
+		dataStore:UpdateAsync(lockKey(player), function(old)
+			if type(old) == "table" and old.jobId == JOB_ID then return { jobId = "", time = 0 } end
+			return old
+		end)
+	end)
+end
+local function loadData(player)
+	local key = playerStoreKey(player)
+	if dataStore then
+		if not acquireSessionLock(player) then return nil, "load-failed" end
+		local loaded, raw = false, nil
+		for attempt = 1, Shared.SAVE_RETRIES do
+			local ok, value = pcall(function() return dataStore:GetAsync(key) end)
+			if ok then loaded = true; raw = value; break end
+			task.wait(0.4 * attempt)
+		end
+		if not loaded then releaseSessionLock(player); return nil, "load-failed" end
+		if raw == nil then return newDefaultData(), "datastore" end
+		local normalized = normalizeData(raw)
+		if not normalized then releaseSessionLock(player); return nil, "load-failed" end
+		return normalized, "datastore"
+	end
+	if world:GetAttribute("_LocalBridgeEnabled") == true then
+		local rawText = world:GetAttribute(localSaveAttrName(player))
+		if type(rawText) ~= "string" or rawText == "" then return newDefaultData(), "local-bridge" end
+		local decOk, raw = pcall(function() return HttpService:JSONDecode(rawText) end)
+		if not decOk then return nil, "load-failed" end
+		local normalized = normalizeData(raw)
+		if not normalized then return nil, "load-failed" end
+		return normalized, "local-bridge"
+	end
+	return newDefaultData(), "session"
+end
+local function pendingUpgradeRefund(state)
+	local refund = 0
+	for _, car in ipairs(state.cars or {}) do
+		if car.pendingUpgradeCost then refund = refund + car.pendingUpgradeCost end
+	end
+	return refund
+end
+local function serializeState(state)
+	local data
+	local function safeCash(value)
+		return Shared.round2(Shared.safeNumber(value, 0, 0, Shared.MAX_CASH))
+	end
+	if state.inLot then
+		local cars = {}
+		for _, car in ipairs(state.cars) do table.insert(cars, { id = car.id, tier = car.tier, level = car.level, speed = car.speed, income = car.income, laps = car.laps or 0, totalEarned = car.totalEarned or 0 }) end
+		data = { version = Shared.VERSION, cash = safeCash(state.cash + pendingUpgradeRefund(state)), cars = cars, lotClaim = state.lotClaim or state.lotIndex or 0, pityEpic = state.pityEpic or 0, pityLegendary = state.pityLegendary or 0, lastLogout = os.time(), nextCarId = state.nextCarId or 2 }
+	elseif state.pendingData then
+		local base = state.pendingData; local cars = {}
+		for _, rec in ipairs(base.cars or {}) do table.insert(cars, { id = rec.id, tier = rec.tier, level = rec.level, speed = rec.speed, income = rec.income, laps = rec.laps or 0, totalEarned = rec.totalEarned or 0 }) end
+		data = { version = Shared.VERSION, cash = safeCash(state.cash), cars = cars, lotClaim = state.lotClaim or base.lotClaim or 0, pityEpic = state.pityEpic or base.pityEpic or 0, pityLegendary = state.pityLegendary or base.pityLegendary or 0, lastLogout = os.time(), nextCarId = state.nextCarId or base.nextCarId or 2 }
+	end
+	return data
+end
+local function saveState(state, isFinal)
+	if not state then return false end
+	if state.storage ~= "datastore" and state.storage ~= "local-bridge" then return false end
+	local data = serializeState(state); if not data then return false end
+	local key = playerStoreKey(state.player)
+	if state.storage == "datastore" and dataStore then
+		local saved = false
+		for attempt = 1, Shared.SAVE_RETRIES do
+			local ok = pcall(function()
+				dataStore:UpdateAsync(key, function(old) return data end)
+			end)
+			if ok then saved = true; break end
+			task.wait(0.4 * attempt)
+		end
+		if saved then refreshSessionLock(state.player) end
+		if isFinal then releaseSessionLock(state.player) end
+		return saved
+	elseif state.storage == "local-bridge" then
+		local ok = pcall(function() world:SetAttribute(localSaveAttrName(state.player), HttpService:JSONEncode(data)) end); return ok
+	end
+	return false
+end
+
+local function hasValidGarage(state)
+	if not state or not state.playerHasLot or not state.lot then return false end
+	local lot = state.lot
+	if lot.Parent ~= lotsFolder then return false end
+	if lot:GetAttribute("Claimed") ~= true or lot:GetAttribute("OwnerUserId") ~= state.player.UserId then return false end
+	local interior = lot:FindFirstChild("Interior")
+	if not interior then return false end
+	if not interior:FindFirstChild("UpgradePad", true) then return false end
+	if not interior:FindFirstChild("ActiveCars") then return false end
+	if not interior:FindFirstChild("GarageFloor", true) then return false end
+	return true
+end
+local function updateMonitorBoard(state)
+	local lot = state.lot
+	local interior = lot and lot:FindFirstChild("Interior")
+	local gui = interior and interior:FindFirstChild("MonitorBoardGui", true)
+	local label = gui and gui:FindFirstChild("TextLabel")
+	if not label then return end
+	local active, speedSum, laps, totalEarned, incomePerSec = 0, 0, 0, 0, 0
+	for _, car in ipairs(state.cars) do
+		laps = laps + (car.laps or 0); totalEarned = totalEarned + (car.totalEarned or 0)
+		if car.status == "active" or car.status == "launching" then
+			active = active + 1; speedSum = speedSum + car.speed; incomePerSec = incomePerSec + Shared.carIncomePerSec(car, TRACK_LENGTH)
+		end
+	end
+	label.Text = string.format("DRIVERS - LOT %d\nActive: %d / %d cars\nSpeed: %.0f studs/s\nLaps: %d\nIncome: %s/sec\nEarned: %s\nHold E to manage", state.lotIndex or 0, active, #state.cars, speedSum, laps, Shared.money(Shared.round2(incomePerSec)), Shared.money(Shared.round2(totalEarned)))
+end
+
+local function updatePlayerAttributes(state)
+	local player = state.player
+	local active, laps, totalEarned = 0, 0, 0
+	for _, car in ipairs(state.cars) do
+		laps = laps + (car.laps or 0); totalEarned = totalEarned + (car.totalEarned or 0)
+		if car.status == "active" or car.status == "launching" then active = active + 1 end
+	end
+	local incomePerSec = 0
+	for _, car in ipairs(state.cars) do
+		if car.status == "active" or car.status == "launching" then incomePerSec = incomePerSec + Shared.carIncomePerSec(car, TRACK_LENGTH) end
+	end
+	state.activeCarCount = active; state.incomePerSec = Shared.round2(incomePerSec); state.lapsTotal = laps; state.totalEarned = totalEarned
+	player:SetAttribute("Cash", Shared.round2(state.cash)); player:SetAttribute("IncomePerSec", state.incomePerSec); player:SetAttribute("ActiveCars", active); player:SetAttribute("OwnedCars", #state.cars); player:SetAttribute("Laps", laps); player:SetAttribute("Claimed", state.inLot); player:SetAttribute("LotIndex", state.lotIndex or 0); player:SetAttribute("LastNotice", tostring(state.notice or "")); player:SetAttribute("StorageMode", state.storage or "session")
+	player:SetAttribute("PlayerHasLot", state.playerHasLot == true); player:SetAttribute("HasGarage", hasValidGarage(state))
+	updateMonitorBoard(state)
+end
+
+local function snapshotCars(state)
+	local result = {}
+	for _, car in ipairs(state.cars) do
+		table.insert(result, { id = car.id, tier = car.tier, level = car.level, speed = car.speed, income = car.income, laps = car.laps or 0, totalEarned = Shared.round2(car.totalEarned or 0), status = car.recallQueued and "queued" or car.status, laneOffset = car.laneOffset, incomePerSec = Shared.round2(Shared.carIncomePerSec(car, TRACK_LENGTH)), upgradeCost = Shared.upgradeCost(car) })
+	end
+	return result
+end
+
+local function makeSnapshot(state, notice, reward)
+	return { claimed = state.inLot, playerHasLot = state.playerHasLot == true, hasGarage = hasValidGarage(state), cash = Shared.round2(state.cash), incomePerSec = state.incomePerSec or 0, activeCarCount = state.activeCarCount or 0, ownedCarCount = #state.cars, lotIndex = state.lotIndex or 0, notice = notice, reward = reward, cars = snapshotCars(state), padBusy = state.padBusy and state.padBusy.id or nil, spinSequence = state.spinSequence or 0, lastSpin = state.lastSpin, pityEpic = state.pityEpic or 0, pityLegendary = state.pityLegendary or 0, spinCost = Shared.SPIN_COST, offlineReward = state.offlineReward, storage = state.storage or "session" }
+end
+
+local function publishState(state, notice)
+	local player = state.player
+	if not player:IsDescendantOf(Players) then return end
+	updatePlayerAttributes(state)
+	state.notice = notice or state.notice or "Walk into a free lot and hold E to claim it!"
+	player:SetAttribute("LastNotice", tostring(state.notice))
+	stateRemote:FireClient(player, makeSnapshot(state, state.notice))
+end
+
+local function announceStateSoon(player, state)
+	task.spawn(function()
+		for _, delay in ipairs({ 0.5, 1.0, 2.0 }) do
+			task.wait(delay)
+			if states[player] == state and player:IsDescendantOf(Players) then publishState(state, state.notice) end
+		end
+	end)
+end
+local function syncSoon(state, delay)
+	task.spawn(function()
+		task.wait(delay)
+		if states[state.player] == state and state.inLot then publishState(state, state.notice) end
+	end)
+end
+
+local function applyKioskLook(kiosk, accent, index)
+	if typeof(accent) ~= "Color3" then accent = Color3.fromRGB(255, 151, 31) end
+	for _, d in ipairs(kiosk:GetDescendants()) do
+		if d:GetAttribute("AccentTint") == true and (d:IsA("BasePart") or d:IsA("UIStroke")) then d.Color = accent end
+		if d:IsA("TextLabel") and d.Name == "TitleLabel" then d.Text = "LOT " .. tostring(index) elseif d:IsA("TextLabel") and d.Name == "SubLabel" then d.Text = "HOLD E TO CLAIM" end
+	end
+	local prompt = kiosk:FindFirstChild("ClaimPrompt", true)
+	if prompt then prompt.ObjectText = "Lot " .. tostring(index); prompt.ActionText = "Claim Lot" end
+end
+local function translateModel(model, dx, dz)
+	local shift = CFrame.new(dx, 0, dz)
+	for _, d in ipairs(model:GetDescendants()) do if d:IsA("BasePart") then d.CFrame = shift * d.CFrame end end
+end
+local function wireKiosk(lot, kiosk)
+	local prompt = kiosk:FindFirstChild("ClaimPrompt", true)
+	if prompt then prompt.Triggered:Connect(function(player) if tryClaim then tryClaim(player, lot) end end) end
+end
+local function createKiosk(lot)
+	local index = lot:GetAttribute("LotIndex") or 0
+	local kiosk = kioskTemplate:Clone(); kiosk.Name = "ClaimKiosk"
+	applyKioskLook(kiosk, lot:GetAttribute("AccentColor"), index)
+	translateModel(kiosk, lot:GetAttribute("CenterX") or 0, lot:GetAttribute("CenterZ") or 0)
+	local old = lot:FindFirstChild("ClaimKiosk"); if old then old:Destroy() end
+	kiosk.Parent = lot; wireKiosk(lot, kiosk); return kiosk
+end
+local function setLotLabel(lot, text)
+	local interior = lot:FindFirstChild("Interior"); if not interior then return end
+	for _, d in ipairs(interior:GetDescendants()) do if d:IsA("TextLabel") and d.Name == "LotLabel" then d.Text = text end end
+end
+
+local function makeCarPart(model, parts, name, size, offset, color, material, shape, transparency)
+	local p = Instance.new("Part"); p.Name = name; p.Anchored = true; p.CanCollide = false; p.CanTouch = false; p.CanQuery = false; p.Size = size; p.Color = color; p.Material = material or Enum.Material.SmoothPlastic; p.Transparency = transparency or 0; p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
+	if shape then p.Shape = shape end
+	p.Parent = model; table.insert(parts, { part = p, offset = offset }); return p
+end
+
+local function buildCarModel(state, car)
+	local tier = Shared.TIER_BY_INDEX[car.tier] or Shared.TIERS[1]
+	local model = Instance.new("Model"); model.Name = "Car_" .. tostring(car.id)
+	model:SetAttribute("CarId", car.id); model:SetAttribute("OwnerUserId", state.player.UserId); model:SetAttribute("Tier", car.tier); model:SetAttribute("TierId", tier.id); model:SetAttribute("Speed", car.speed); model:SetAttribute("Income", car.income); model:SetAttribute("Level", car.level)
+	local parts = {}
+	local root = Instance.new("Part"); root.Name = "Root"; root.Anchored = true; root.CanCollide = false; root.CanTouch = false; root.CanQuery = false; root.Transparency = 1; root.Size = Vector3.new(0.2, 0.2, 0.2); root.TopSurface = Enum.SurfaceType.Smooth; root.BottomSurface = Enum.SurfaceType.Smooth; root.Parent = model; model.PrimaryPart = root
+	table.insert(parts, { part = root, offset = CFrame.new() })
+	local bodySize = Vector3.new(2.9, 0.92, 5.7); local bodyHeight = bodySize.Y; local bodyWidth = bodySize.X; local bodyLength = bodySize.Z; local wheelRadius = 0.62; local bodyBottom = 0.52; local bodyCenterY = bodyBottom + bodyHeight / 2
+	local cabinSize = Vector3.new(2.15, 0.7, 2.4); local cabinCenterY = bodyCenterY + bodyHeight / 2 + cabinSize.Y / 2 - 0.04; local cabinZ = 0.32; local roofY = cabinCenterY + cabinSize.Y / 2 + 0.085
+	makeCarPart(model, parts, "Body", bodySize, CFrame.new(0, bodyCenterY, 0), tier.color, Enum.Material.SmoothPlastic)
+	makeCarPart(model, parts, "Cabin", cabinSize, CFrame.new(0, cabinCenterY, cabinZ), Color3.fromRGB(29, 43, 65), Enum.Material.Glass, nil, 0.12)
+	makeCarPart(model, parts, "Roof", Vector3.new(cabinSize.X + 0.12, 0.17, cabinSize.Z + 0.12), CFrame.new(0, roofY, cabinZ), tier.accent, Enum.Material.SmoothPlastic)
+	local wheelX = bodyWidth / 2 + 0.12; local wheelZ = bodyLength / 2 - 1.02
+	for _, sx in ipairs({ -1, 1 }) do for _, sz in ipairs({ -1, 1 }) do makeCarPart(model, parts, "Wheel", Vector3.new(0.56, wheelRadius * 2, wheelRadius * 2), CFrame.new(sx * wheelX, wheelRadius, sz * wheelZ), Color3.fromRGB(18, 20, 27), Enum.Material.Rubber, Enum.PartType.Cylinder) end end
+	for _, sx in ipairs({ -1, 1 }) do
+		makeCarPart(model, parts, "Headlight", Vector3.new(0.54, 0.24, 0.09), CFrame.new(sx * (bodyWidth / 2 - 0.5), bodyCenterY + 0.1, -bodyLength / 2 - 0.035), Color3.fromRGB(255, 244, 178), Enum.Material.Neon)
+		makeCarPart(model, parts, "TailLight", Vector3.new(0.5, 0.22, 0.08), CFrame.new(sx * (bodyWidth / 2 - 0.48), bodyCenterY + 0.1, bodyLength / 2 + 0.035), Color3.fromRGB(255, 64, 74), Enum.Material.Neon)
+		makeCarPart(model, parts, "SideStripe", Vector3.new(0.08, 0.2, bodyLength * 0.78), CFrame.new(sx * (bodyWidth / 2 + 0.04), bodyCenterY - 0.2, 0), tier.accent, Enum.Material.SmoothPlastic)
+	end
+	if car.tier >= 3 then
+		makeCarPart(model, parts, "SpoilerWing", Vector3.new(bodyWidth + 0.22, 0.14, 0.74), CFrame.new(0, bodyCenterY + bodyHeight / 2 + 0.26, bodyLength / 2 - 0.18), tier.accent, Enum.Material.SmoothPlastic)
+		for _, sx in ipairs({ -1, 1 }) do makeCarPart(model, parts, "SpoilerPost", Vector3.new(0.12, 0.36, 0.28), CFrame.new(sx * (bodyWidth / 2 - 0.48), bodyCenterY + bodyHeight / 2 + 0.1, bodyLength / 2 - 0.24), tier.accent, Enum.Material.SmoothPlastic) end
+	end
+	if car.tier >= 2 then
+		local highlight = Instance.new("Highlight"); highlight.Name = "TierGlow"; highlight.Adornee = model; highlight.FillColor = tier.color; highlight.OutlineColor = tier.color; highlight.FillTransparency = 0.72; highlight.OutlineTransparency = 0.18; highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; highlight.Parent = model
+	end
+	local upgradeGlow = Instance.new("Highlight"); upgradeGlow.Name = "UpgradeGlow"; upgradeGlow.Adornee = model; upgradeGlow.FillColor = Color3.fromRGB(255, 236, 92); upgradeGlow.OutlineColor = Color3.fromRGB(255, 255, 255); upgradeGlow.FillTransparency = 0.35; upgradeGlow.OutlineTransparency = 0; upgradeGlow.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; upgradeGlow.Enabled = false; upgradeGlow.Parent = model
+	car.upgradeHighlight = upgradeGlow
+	if car.tier >= 3 then
+		local rear0 = Instance.new("Attachment"); rear0.Name = "TrailA"; rear0.Position = Vector3.new(-1.05, 0.86, 2.55); rear0.Parent = root
+		local rear1 = Instance.new("Attachment"); rear1.Name = "TrailB"; rear1.Position = Vector3.new(1.05, 0.86, 2.55); rear1.Parent = root
+		local trail = Instance.new("Trail"); trail.Name = "TierTrail"; trail.Attachment0 = rear0; trail.Attachment1 = rear1; trail.FaceCamera = true; trail.LightEmission = 1
+		trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.12), NumberSequenceKeypoint.new(1, 1) })
+		if car.tier >= 5 then
+			trail.Lifetime = 0.72; trail.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.2), NumberSequenceKeypoint.new(1, 0) })
+			trail.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 80)), ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255, 210, 70)), ColorSequenceKeypoint.new(0.4, Color3.fromRGB(80, 235, 145)), ColorSequenceKeypoint.new(0.6, Color3.fromRGB(70, 222, 255)), ColorSequenceKeypoint.new(0.8, Color3.fromRGB(120, 120, 255)), ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 100, 225)) })
+		else
+			trail.Lifetime = 0.4; trail.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.15), NumberSequenceKeypoint.new(1, 0) }); trail.Color = ColorSequence.new(tier.color, tier.accent)
+		end
+		trail.Parent = root
+	end
+	if car.tier >= 4 then
+		local spark = Instance.new("ParticleEmitter"); spark.Name = "TierSparkles"; spark.Color = ColorSequence.new(tier.accent); spark.LightEmission = 1; spark.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(1, 0) }); spark.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }); spark.Lifetime = NumberRange.new(0.5, 1.1); spark.Speed = NumberRange.new(1.5, 3.5); spark.SpreadAngle = Vector2.new(180, 180); spark.Acceleration = Vector3.new(0, 2, 0); spark.Rate = car.tier >= 5 and 24 or 13; spark.Parent = root
+	end
+	if car.tier >= 6 then
+		local fire = Instance.new("ParticleEmitter"); fire.Name = "TierFire"; fire.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 245, 150)), ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 120, 35)), ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 20, 12)) }); fire.LightEmission = 1; fire.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.95), NumberSequenceKeypoint.new(1, 0) }); fire.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(1, 1) }); fire.Lifetime = NumberRange.new(0.4, 0.8); fire.Speed = NumberRange.new(2, 6); fire.SpreadAngle = Vector2.new(22, 22); fire.EmissionDirection = Enum.NormalId.Top; fire.Rate = 34; fire.Parent = root
+		local zap = Instance.new("ParticleEmitter"); zap.Name = "TierLightning"; zap.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(155, 245, 255)), ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)) }); zap.LightEmission = 1; zap.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0) }); zap.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }); zap.Lifetime = NumberRange.new(0.18, 0.4); zap.Speed = NumberRange.new(7, 13); zap.SpreadAngle = Vector2.new(180, 180); zap.Rate = 18; zap.Parent = root
+	end
+	local interior = state.lot and state.lot:FindFirstChild("Interior")
+	local activeCars = interior and interior:FindFirstChild("ActiveCars")
+	model.Parent = activeCars
+	car.model = model; car.root = root; car.parts = parts
+	return model
+end
+
+local function setCarCF(car, cf)
+	car.root.CFrame = cf
+	for i = 2, #car.parts do car.parts[i].part.CFrame = cf * car.parts[i].offset end
+end
+local function getPadCF(lot)
+	local interior = lot:FindFirstChild("Interior"); local pad = interior and interior:FindFirstChild("UpgradePad", true); local sideSign = lot:GetAttribute("SideSign") or 1
+	local pos = pad and pad.Position or Vector3.new(lot:GetAttribute("CenterX") or 0, 0.85, lot:GetAttribute("CenterZ") or 0)
+	local top = Vector3.new(pos.X, pos.Y + (pad and pad.Size.Y / 2 or 0.08) + 0.02, pos.Z)
+	return CFrame.lookAt(top, top + Vector3.new(sideSign, 0, 0), UP), top
+end
+local function getTrackStart(lot, laneOffset)
+	local target = Vector3.new(lot:GetAttribute("MergeX") or 0, trackPoints[1].Y, lot:GetAttribute("MergeZ") or 0)
+	local index, best = 1, math.huge
+	for i, p in ipairs(trackPoints) do local d = (p - target).Magnitude; if d < best then best = d; index = i end end
+	local p0 = trackPoints[index]; local p1 = trackPoints[index % TRACK_POINT_COUNT + 1]; local tangent = (p1 - p0).Unit; local right = Vector3.new(-tangent.Z, 0, tangent.X)
+	local pos = Vector3.new(p0.X + right.X * laneOffset, p0.Y, p0.Z + right.Z * laneOffset)
+	return index, 0, CFrame.lookAt(pos, pos + tangent, UP), pos, tangent
+end
+local function playLaunchTransition(state, car, delay)
+	local lot = state.lot; local padCF, padPos = getPadCF(lot); local exitPoint = lot:FindFirstChild("TrackExitPoint", true); local control = exitPoint and exitPoint.Position or (padPos + Vector3.new(0, -0.4, 0))
+	local laneIndex = ((tonumber(tostring(car.id):match("%d+")) or 1) - 1) % #LANE_OFFSETS + 1
+	car.laneOffset = LANE_OFFSETS[laneIndex]
+	local startIndex, _, targetCF, targetPos = getTrackStart(lot, car.laneOffset)
+	car.status = "launching"
+	car.transition = { t = -(delay or 0), duration = 0.65, p0 = padPos, p1 = control, p2 = targetPos, startIndex = startIndex, startCF = padCF, targetCF = targetCF, targetPos = targetPos }
+	setCarCF(car, padCF)
+end
+local function createCarRuntime(state, record, delay)
+	if not hasValidGarage(state) then return nil end
+	local car = { id = record.id, tier = record.tier or 1, level = record.level or 1, speed = record.speed or Shared.TIERS[record.tier or 1].speed, income = record.income or Shared.TIERS[record.tier or 1].income, laps = record.laps or 0, totalEarned = record.totalEarned or 0, status = "launching", waypointIndex = 1, offset = 0, laneOffset = 0, pendingUpgrade = nil }
+	buildCarModel(state, car); playLaunchTransition(state, car, delay or 0); table.insert(state.cars, car); return car
+end
+local function applyBezier(car, t)
+	local tr = car.transition; local p0, p1, p2 = tr.p0, tr.p1, tr.p2; local omt = 1 - t
+	local pos = p0 * (omt * omt) + p1 * (2 * omt * t) + p2 * (t * t)
+	local deriv = (p1 - p0) * (2 * omt) + (p2 - p1) * (2 * t); local flat = Vector3.new(deriv.X, 0, deriv.Z)
+	if flat.Magnitude < 0.01 then local toTarget = p2 - p0; flat = Vector3.new(toTarget.X, 0, toTarget.Z) end
+	if flat.Magnitude < 0.01 then flat = Vector3.new(1, 0, 0) end
+	setCarCF(car, CFrame.lookAt(pos, pos + flat.Unit, UP))
+end
+local function updateCarTransform(car)
+	local n = TRACK_POINT_COUNT; local i = car.waypointIndex; local p0 = trackPoints[i]; local p1 = trackPoints[i % n + 1]; local tangent = (p1 - p0).Unit; local right = Vector3.new(-tangent.Z, 0, tangent.X); local base = p0:Lerp(p1, car.offset / trackSegLengths[i]); local pos = Vector3.new(base.X + right.X * car.laneOffset, base.Y, base.Z + right.Z * car.laneOffset); setCarCF(car, CFrame.lookAt(pos, pos + tangent, UP)); return pos
+end
+local beginUpgrade
+local function queueRecall(state, car, forUpgrade)
+	car.recallQueued = true; car.pendingUpgrade = forUpgrade or nil; state.padBusy = car
+end
+local function startRecall(state, car)
+	local lot = state.lot; local padCF, padPos = getPadCF(lot); local exitPoint = lot:FindFirstChild("TrackExitPoint", true); local control = exitPoint and exitPoint.Position or padPos
+	car.recallQueued = false; car.status = "recalling"; car.transition = { t = 0, duration = 0.5, p0 = car.root.Position, p1 = control, p2 = padPos, startCF = car.root.CFrame, targetCF = padCF, padPos = padPos, padCF = padCF }
+	state.padBusy = car
+end
+local function advanceCar(car, dt, state)
+	if car.status == "launching" then
+		local tr = car.transition; tr.t = tr.t + dt / tr.duration
+		if tr.t < 0 then setCarCF(car, tr.startCF); return 0 end
+		if tr.t >= 1 then
+			car.status = "active"; car.waypointIndex = tr.startIndex; car.offset = 0; car.transition = nil
+			if state and state.padBusy == car then state.padBusy = nil end
+			if car.upgradeHighlight then car.upgradeHighlight.Enabled = false end
+			updateCarTransform(car); return 0
+		end
+		applyBezier(car, tr.t); return 0
+	elseif car.status == "active" then
+		local oldS = trackCumulative[car.waypointIndex] + car.offset
+		local travel = car.speed * dt
+		local laps = 0
+		if finishS and TRACK_TOTAL > 0 then
+			local newUnwrapped = oldS + travel
+			laps = math.floor((newUnwrapped - finishS) / TRACK_TOTAL) - math.floor((oldS - finishS) / TRACK_TOTAL)
+			if laps < 0 then laps = 0 end
+		end
+		local remaining = car.offset + travel; local index = car.waypointIndex; local segmentLength = trackSegLengths[index]
+		while remaining >= segmentLength do remaining = remaining - segmentLength; index = index % TRACK_POINT_COUNT + 1; segmentLength = trackSegLengths[index] end
+		car.waypointIndex = index; car.offset = remaining; updateCarTransform(car)
+		if car.recallQueued and state and state.garageCheckpointS then
+			local newS = trackCumulative[car.waypointIndex] + car.offset; local length = TRACK_TOTAL
+			local moved = newS - oldS; if moved < 0 then moved = moved + length end
+			local d = state.garageCheckpointS - oldS; if d <= 0 then d = d + length end
+			if moved > 0 and d <= moved then
+				startRecall(state, car)
+				state.notice = string.format("%s is at the garage checkpoint and is pulling in.", tostring(car.id))
+				publishState(state, state.notice)
+				if car.pendingUpgrade then syncSoon(state, 2.45) else syncSoon(state, 0.85) end
+			end
+		end
+		return laps
+	elseif car.status == "recalling" then
+		local tr = car.transition; tr.t = tr.t + dt / tr.duration
+		if tr.t >= 1 then
+			setCarCF(car, tr.padCF); car.transition = nil
+			if car.pendingUpgrade then beginUpgrade(state, car, car.pendingUpgrade) else car.status = "parked" end
+		else applyBezier(car, tr.t) end
+		return 0
+	elseif car.status == "upgrading" then
+		local tr = car.transition; tr.t = tr.t + dt / tr.duration; local p = math.max(0, math.min(1, tr.t)); local lift = 0.3 * math.sin(math.pi * p); local spin = p * math.pi * 4
+		setCarCF(car, tr.padCF * CFrame.new(0, lift, 0) * CFrame.Angles(0, spin, 0))
+		if tr.t >= 1 then car.pendingUpgrade = nil; playLaunchTransition(state, car, 0); if state and state.padBusy == car then state.padBusy = car end; syncSoon(state, 0.9) end
+		return 0
+	end
+	return 0
+end
+beginUpgrade = function(state, car, kind)
+	if not state or not state.inLot or not car then return end
+	if kind ~= "speed" and kind ~= "income" then return end
+	if kind == "speed" then car.speed = Shared.carUpgradeSpeed(car) else car.income = Shared.carUpgradeIncome(car) end
+	car.level = (car.level or 1) + 1; car.status = "upgrading"
+	car.pendingUpgrade = nil; car.pendingUpgradeCost = nil
+	if car.model then car.model:SetAttribute("Speed", car.speed); car.model:SetAttribute("Income", car.income); car.model:SetAttribute("Level", car.level) end
+	local padCF, padPos = getPadCF(state.lot); car.transition = { t = 0, duration = 1.15, padCF = padCF, padPos = padPos }
+	if car.upgradeHighlight then car.upgradeHighlight.Enabled = true end
+	setCarCF(car, padCF)
+	fxEvent:FireClient(state.player, { type = "upgrade", kind = kind, level = car.level, tier = car.tier, carId = car.id, position = padPos + Vector3.new(0, 4.5, 0) })
+	state.notice = string.format("%s car upgraded to level %d!", kind == "speed" and "Speed" or "Income", car.level)
+	publishState(state, state.notice); syncSoon(state, 2.05)
+	print(string.format("[Racing Tycoon] %s upgraded %s (%s) to level %d: speed %.1f, income %d", state.player.Name, tostring(car.id), kind, car.level, car.speed, car.income))
+end
+local function crossedFinish(previousPosition, currentPosition, lot)
+	local plane = world:FindFirstChild("FinishPlane", true); if not plane then return false end
+	local forward = plane:GetAttribute("Forward"); if typeof(forward) ~= "Vector3" then forward = -plane.CFrame.RightVector end
+	local d0 = (previousPosition - plane.Position):Dot(forward); local d1 = (currentPosition - plane.Position):Dot(forward)
+	if not (d0 < 0 and d1 >= 0) then return false end
+	local t = d0 / (d0 - d1); local hit = previousPosition:Lerp(currentPosition, t); local right = Vector3.new(-forward.Z, 0, forward.X); local lateral = (hit - plane.Position):Dot(right)
+	return math.abs(lateral) <= (plane:GetAttribute("HalfWidth") or plane.Size.X / 2)
+end
+local function connectLotPrompts(state, lot)
+	local interior = lot:FindFirstChild("Interior"); if not interior then return end
+	local upgrade = interior:FindFirstChild("UpgradePrompt", true)
+	if upgrade then upgrade.Triggered:Connect(function(who) if who == state.player and states[who] == state and state.inLot and state.lot == lot then panelOpened:FireClient(who, "upgrade") end end) end
+	local monitor = interior:FindFirstChild("MonitorPrompt", true)
+	if monitor then monitor.Triggered:Connect(function(who) if who == state.player and states[who] == state and state.inLot and state.lot == lot then panelOpened:FireClient(who, "monitor") end end) end
+end
+local function releaseLot(state)
+	local lot = state.lot
+	if lot then
+		local interior = lot:FindFirstChild("Interior"); if interior then interior:Destroy() end
+		lot:SetAttribute("Claimed", false); lot:SetAttribute("ClaimPending", false); lot:SetAttribute("OwnerUserId", 0); lot:SetAttribute("OwnerName", "OPEN")
+		createKiosk(lot)
+	end
+	state.lot = nil; state.lotIndex = 0; state.cars = {}; state.inLot = false; state.playerHasLot = false; state.padBusy = nil; state.garageCheckpointIndex = 1; state.garageCheckpointS = 0
+end
+local function startPlayer(player)
+	if states[player] then return end
+	local state = { player = player, inLot = false, claiming = false, removing = false, lot = nil, lotIndex = 0, cars = {}, cash = Shared.STARTING_CASH, nextCarId = 2, pityEpic = 0, pityLegendary = 0, storage = "session", notice = "Walk into a free lot and hold E to claim it!", activeCarCount = 0, incomePerSec = 0, padBusy = nil, lapsTotal = 0, totalEarned = 0, lastSpin = nil, spinSequence = 0, lotClaim = 0, offlineReward = nil, playerHasLot = false, garageCheckpointIndex = 1, garageCheckpointS = 0 }
+	local data, mode = loadData(player)
+	if not data then data = newDefaultData(); mode = "load-failed"; state.notice = "Save could not load. Progress will not be saved." end
+	state.storage = mode; state.pendingData = data
+	state.cash = data.cash or Shared.STARTING_CASH; state.nextCarId = data.nextCarId or 2; state.pityEpic = data.pityEpic or 0; state.pityLegendary = data.pityLegendary or 0; state.lotClaim = data.lotClaim or 0
+	local lastLogout = Shared.safeNumber(data.lastLogout, 0, 0, 1e15)
+	if lastLogout > 0 then
+		local elapsed = math.max(0, math.min(Shared.OFFLINE_CAP_SECONDS, os.time() - lastLogout))
+		if elapsed >= 1 then
+			local rate = 0; for _, car in ipairs(data.cars or {}) do rate = rate + Shared.carIncomePerSec(car, TRACK_LENGTH) end
+			rate = Shared.safeNumber(rate, 0, 0, 1e12)
+			local amount = Shared.round2(rate * elapsed)
+			if Shared.isFinite(amount) and amount > 0 then
+				data.cash = Shared.round2(Shared.safeNumber((tonumber(data.cash) or 0) + amount, Shared.STARTING_CASH, 0, Shared.MAX_CASH)); state.cash = data.cash
+				state.offlineReward = { amount = amount, seconds = elapsed, rate = Shared.round2(rate) }
+				state.notice = string.format("Welcome back! You earned %s while away.", Shared.money(amount))
+				print(string.format("[Racing Tycoon] %s offline reward %s for %.1fs at %s/sec", player.Name, Shared.money(amount), elapsed, Shared.money(Shared.round2(rate))))
+			end
+		end
+	end
+	state.pendingData = data; states[player] = state
+	updatePlayerAttributes(state); publishState(state, state.notice); announceStateSoon(player, state)
+	if state.offlineReward then
+		task.spawn(function() if states[player] == state then saveState(state) end end)
+		task.spawn(function() task.wait(4); if states[player] == state then state.offlineReward = nil end end)
+	end
+	player.CharacterAdded:Connect(function()
+		task.wait(0.2)
+		if states[player] == state then publishState(state, state.notice) end
+	end)
+end
+tryClaim = function(player, lot)
+	local state = states[player]
+	if not state or state.inLot or state.claiming or state.removing then return end
+	if not lot or lot:GetAttribute("Claimed") == true or lot:GetAttribute("ClaimPending") == true then return end
+	if not player:IsDescendantOf(Players) then return end
+	local index = lot:GetAttribute("LotIndex") or 0
+	state.claiming = true; lot:SetAttribute("ClaimPending", true); lot:SetAttribute("Claimed", true); lot:SetAttribute("OwnerUserId", player.UserId); lot:SetAttribute("OwnerName", player.DisplayName)
+	local kiosk = lot:FindFirstChild("ClaimKiosk"); if kiosk then kiosk:Destroy() end
+	local side = lot:GetAttribute("SideSign") or 1; local template = (side < 0) and lotTemplateLeft or lotTemplateRight
+	local interior = template:Clone(); interior.Name = "Interior"; translateModel(interior, lot:GetAttribute("CenterX") or 0, lot:GetAttribute("CenterZ") or 0); interior.Parent = lot
+	state.lot = lot; state.lotIndex = index; state.lotClaim = index; state.playerHasLot = true; state.garageCheckpointIndex = trackIndexForPoint(lot:GetAttribute("MergeX") or 0, lot:GetAttribute("MergeZ") or 0); state.garageCheckpointS = trackCumulative[state.garageCheckpointIndex]; setLotLabel(lot, "GARAGE  -  LOT " .. tostring(index))
+	local data = state.pendingData or newDefaultData()
+	state.cash = data.cash or Shared.STARTING_CASH; state.nextCarId = data.nextCarId or 2; state.pityEpic = data.pityEpic or 0; state.pityLegendary = data.pityLegendary or 0
+	local savedCars = data.cars or {}
+	for i, rec in ipairs(savedCars) do
+		local record = { id = rec.id or ("c" .. tostring(i)), tier = rec.tier or 1, level = rec.level or 1, speed = rec.speed or Shared.TIERS[rec.tier or 1].speed, income = rec.income or Shared.TIERS[rec.tier or 1].income, laps = rec.laps or 0, totalEarned = rec.totalEarned or 0 }
+		createCarRuntime(state, record, (i - 1) * 0.14)
+	end
+	state.pendingData = nil; connectLotPrompts(state, lot); state.inLot = true; state.claiming = false; lot:SetAttribute("ClaimPending", false)
+	state.notice = string.format("Lot %d claimed! Your cars are launching onto the shared track.", index)
+	publishState(state, state.notice); syncSoon(state, 0.9); announceStateSoon(player, state)
+	print(string.format("[Racing Tycoon] %s claimed Lot %d (cash %.2f, cars %d, track %.1f)", player.Name, index, state.cash, #state.cars, TRACK_LENGTH))
+end
+local function rejectRequest(state, message)
+	state.notice = message; publishState(state, message)
+end
+local function findCar(state, id)
+	for _, car in ipairs(state.cars) do if car.id == id then return car end end
+	return nil
+end
+local function carDisplayName(car)
+	local tier = Shared.TIER_BY_INDEX[car.tier] or Shared.TIERS[1]; local n = tostring(car.id):gsub("^%a+", ""); return tier.name .. " #" .. (n ~= "" and n or "1")
+end
+actionRemote.OnServerEvent:Connect(function(player, action, id)
+	local state = states[player]; if not state or state.removing then return end
+	local now = os.clock()
+	if not state.requestWindow or now - state.requestWindow >= Shared.REQUEST_WINDOW then state.requestWindow = now; state.requestCount = 0 end
+	state.requestCount = (state.requestCount or 0) + 1
+	if state.requestCount > Shared.REQUEST_BURST then return end
+	if type(action) ~= "string" or type(id) ~= "string" or #action > Shared.MAX_ID_LENGTH or #id > Shared.MAX_ID_LENGTH then rejectRequest(state, "Invalid request.") return end
+	if not state.inLot then rejectRequest(state, "Claim a lot and garage first!") return end
+	if action == "spin" then
+		if not state.playerHasLot or not hasValidGarage(state) then rejectRequest(state, "Claim a lot and garage first!"); return end
+		if #state.cars >= Shared.MAX_CARS then rejectRequest(state, "Your garage is full (10 cars). Recall or upgrade instead!"); return end
+		if state.padBusy then rejectRequest(state, "Garage pad is busy - finish the car in the garage first!"); return end
+		local cost = Shared.SPIN_COST
+		if state.cash + 0.0001 < cost then rejectRequest(state, string.format("You need %s more cash to buy a randomized car.", Shared.money(cost - state.cash))); return end
+		local cashBefore, epicBefore, legendaryBefore, seqBefore, nextBefore = state.cash, state.pityEpic, state.pityLegendary, state.spinSequence, state.nextCarId
+		state.cash = Shared.round2(state.cash - cost)
+		state.pityEpic = (state.pityEpic or 0) + 1
+		state.pityLegendary = (state.pityLegendary or 0) + 1
+		local tierIndex = Shared.rollTier(math.random(), state.pityEpic, state.pityLegendary)
+		if tierIndex >= 4 then state.pityEpic = 0; state.pityLegendary = 0 elseif tierIndex == 3 then state.pityEpic = 0 end
+		local tier = Shared.TIER_BY_INDEX[tierIndex]
+		local newId = "c" .. tostring(state.nextCarId or 2); state.nextCarId = (state.nextCarId or 2) + 1
+		state.spinSequence = (state.spinSequence or 0) + 1
+		local created = createCarRuntime(state, { id = newId, tier = tierIndex, level = 1, speed = tier.speed, income = tier.income, laps = 0, totalEarned = 0 }, 0)
+		if not created then
+			state.cash = cashBefore; state.pityEpic = epicBefore; state.pityLegendary = legendaryBefore; state.spinSequence = seqBefore; state.nextCarId = nextBefore
+			rejectRequest(state, "Claim a lot and garage first!")
+			return
+		end
+		state.padBusy = created
+		state.lastSpin = { sequence = state.spinSequence, tier = tierIndex, tierName = tier.name, speed = tier.speed, income = tier.income, cost = cost }
+		state.notice = string.format("Dealership draw: %s! Car %s is launching from your garage.", tier.name, newId)
+		publishState(state, state.notice); syncSoon(state, 0.9)
+		print(string.format("[Racing Tycoon] %s bought dealership tier %d %s (%s); cash %.2f; pity E%d L%d", player.Name, tierIndex, tier.name, newId, state.cash, state.pityEpic, state.pityLegendary))
+		return
+	end
+	local car = findCar(state, id); if not car then rejectRequest(state, "That car is not in your garage.") return end
+	if action == "upgrade_speed" or action == "upgrade_income" then
+		local kind = action == "upgrade_speed" and "speed" or "income"
+		if car.recallQueued then rejectRequest(state, "That car is already heading to the garage."); return end
+		if car.status == "upgrading" or car.status == "recalling" or car.status == "launching" then rejectRequest(state, "Wait for that car to finish its current move."); return end
+		if car.status ~= "active" and car.status ~= "parked" then rejectRequest(state, "That car is busy right now."); return end
+		if state.padBusy and state.padBusy ~= car then rejectRequest(state, "The garage upgrade pad is busy. Try again in a second."); return end
+		local cost = Shared.upgradeCost(car)
+		if not Shared.isFinite(cost) or not Shared.isFinite(state.cash) or state.cash + 0.0001 < cost then rejectRequest(state, string.format("Not enough cash for that %s upgrade (%s).", kind, Shared.money(cost))); return end
+		state.cash = Shared.round2(Shared.safeNumber(state.cash - cost, 0, 0, Shared.MAX_CASH))
+		if car.status == "active" then
+			queueRecall(state, car, kind); car.pendingUpgradeCost = cost
+			state.notice = string.format("%s will pull into the garage at the next garage checkpoint.", carDisplayName(car))
+			publishState(state, state.notice)
+			print(string.format("[Racing Tycoon] %s queued %s upgrade on %s for $%d until next garage checkpoint (cash left %.2f)", player.Name, kind, car.id, cost, state.cash))
+		elseif car.status == "parked" then
+			state.padBusy = car; beginUpgrade(state, car, kind); print(string.format("[Racing Tycoon] %s upgraded parked %s for $%d (cash left %.2f)", player.Name, car.id, cost, state.cash))
+		else rejectRequest(state, "That car is busy right now.") end
+		return
+	end
+	if action == "recall" then
+		if car.recallQueued then rejectRequest(state, "That car is already heading to the garage."); return end
+		if car.status == "active" then
+			if state.padBusy and state.padBusy ~= car then rejectRequest(state, "The garage upgrade pad is busy. Try again in a second."); return end
+			queueRecall(state, car, nil)
+			state.notice = string.format("%s will pull into the garage at the next garage checkpoint.", carDisplayName(car))
+			publishState(state, state.notice)
+		else rejectRequest(state, "Only a car on the track can be recalled.") end
+		return
+	end
+	if action == "launch" then
+		if car.status ~= "parked" then rejectRequest(state, "That car is not parked in the garage.") return end
+		if state.padBusy and state.padBusy ~= car then rejectRequest(state, "The garage exit is busy. Try again in a second.") return end
+		state.padBusy = car; playLaunchTransition(state, car, 0); state.notice = string.format("Launching %s onto the shared track!", carDisplayName(car)); publishState(state, state.notice); syncSoon(state, 0.9); return
+	end
+	rejectRequest(state, "Unknown request.")
+end)
+RunService.Heartbeat:Connect(function(dt)
+	local step = math.min(dt, 0.1)
+	for player, state in pairs(states) do
+		if state.inLot and state.lot then
+			if state.padBusy then
+				local busy = state.padBusy; local found = false
+				for _, other in ipairs(state.cars) do if other == busy then found = true; break end end
+				if not found or (busy.status == "active" and not busy.recallQueued) then state.padBusy = nil end
+			end
+			for _, car in ipairs(state.cars) do
+				local previousPosition = car.root.Position; local wasActive = car.status == "active"
+				local lapsCompleted = advanceCar(car, step, state) or 0
+				local currentPosition = car.root.Position
+				if finishS == nil and wasActive and (car.status == "active" or car.status == "recalling") and crossedFinish(previousPosition, currentPosition, state.lot) then lapsCompleted = 1 end
+				if lapsCompleted > 0 then
+					local gained = car.income * lapsCompleted
+					state.cash = Shared.round2(Shared.safeNumber(state.cash + gained, 0, 0, Shared.MAX_CASH))
+					car.laps = (car.laps or 0) + lapsCompleted; car.totalEarned = (car.totalEarned or 0) + gained
+					state.notice = string.format("Lap complete! +%s", Shared.money(gained)); updatePlayerAttributes(state); player:SetAttribute("LastNotice", state.notice)
+					local reward = { amount = gained, position = currentPosition + Vector3.new(0, 3.8, 0), carId = car.id, tier = car.tier }
+					stateRemote:FireClient(player, makeSnapshot(state, state.notice, reward))
+				end
+			end
+			state.monitorClock = (state.monitorClock or 0) + step
+			if state.monitorClock >= 0.25 then state.monitorClock = 0; updatePlayerAttributes(state) end
+		end
+	end
+end)
+Players.PlayerAdded:Connect(startPlayer)
+for _, player in ipairs(Players:GetPlayers()) do startPlayer(player) end
+for _, lot in ipairs(lots) do
+	local currentLot = lot; local kiosk = currentLot:FindFirstChild("ClaimKiosk")
+	if kiosk and currentLot:GetAttribute("Claimed") ~= true then wireKiosk(currentLot, kiosk) end
+end
+local gachaPrompt = world:FindFirstChild("GachaPrompt", true)
+if gachaPrompt then gachaPrompt.Triggered:Connect(function(player) if states[player] then panelOpened:FireClient(player, "gacha") end end) end
+Players.PlayerRemoving:Connect(function(player)
+	local state = states[player]; if not state then return end
+	state.removing = true
+	saveState(state, true)
+	if state.lot then releaseLot(state) end
+	states[player] = nil
+end)
+game:BindToClose(function()
+	for _, state in pairs(states) do saveState(state, true) end
+end)
+task.spawn(function()
+	while true do
+		task.wait(Shared.AUTOSAVE_INTERVAL)
+		for _, state in pairs(states) do
+			if not state.removing then task.spawn(function() saveState(state) end) end
+		end
+	end
+end)
+local saveHook = Instance.new("BindableFunction"); saveHook.Name = "RacingTycoonSaveNow"; saveHook.Parent = ServerStorage; saveHook.OnInvoke = function() local saved = 0; for _, state in pairs(states) do if saveState(state) then saved = saved + 1 end end; return saved end
+print(string.format("[Racing Tycoon v4] Server ready: %d lots, %d waypoints, track %.1f studs", #lots, TRACK_POINT_COUNT, TRACK_LENGTH))
