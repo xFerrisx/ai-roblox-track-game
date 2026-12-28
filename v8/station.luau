@@ -268,7 +268,7 @@ do
 		local floor = template:FindFirstChild("GarageFloor", true)
 		local floorTop = floor and (floor.Position.Y + floor.Size.Y / 2) or 0
 		local station = template:FindFirstChild("TurboUpgradeStation", true)
-		local factor = 1.6
+		local factor = 2.0
 		for _, d in ipairs(template:GetDescendants()) do
 			if d:IsA("BasePart") and not (station and d:IsDescendantOf(station)) and d.Name ~= "GarageFloor" and d.Name ~= "UpgradePad" and d.Name ~= "ActiveCars" and d.Position.Y >= floorTop + 1.5 then
 				local oldH = d.Size.Y
@@ -281,6 +281,19 @@ do
 	end
 	raiseGarageTemplate(lotTemplateLeft)
 	raiseGarageTemplate(lotTemplateRight)
+	-- Remove stray green slab across the front of both garages.
+	for _, template in ipairs({ lotTemplateLeft, lotTemplateRight }) do
+		if template then
+			for _, d in ipairs(template:GetDescendants()) do
+				if d:IsA("BasePart") then
+					local c = d.Color
+					if c.G > 0.6 and c.R < 0.4 and c.B < 0.4 and d.Size.Y < 2 then
+						pcall(function() d:Destroy() end)
+					end
+				end
+			end
+		end
+	end
 
 	-- one animation per batch, and the animation theme per upgrade kind
 	local IDLE1, IDLE2 = math.rad(8), math.rad(185)

@@ -120,7 +120,7 @@ local function corner(obj, radius)
 	local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(radius or 0.16, 0); c.Parent = obj; return c
 end
 local function stroke(obj, color, thickness)
-	local s = Instance.new("UIStroke"); s.Color = color or P.dark; s.Thickness = thickness or 3; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = obj; return s
+	local s = Instance.new("UIStroke"); s.Color = color or P.dark; s.Thickness = thickness or 3; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual; s.Parent = obj; return s
 end
 local function gradient(obj, color)
 	local g = Instance.new("UIGradient"); g.Rotation = 90
@@ -168,18 +168,18 @@ local function styleBtn(b, lbl, enabled, text, color)
 end
 
 -- 1) cash top left + income and car chips
-local cash = Instance.new("Frame"); cash.Name = "TurboCash"; cash.Position = UDim2.new(0, 20, 0, 48); cash.Size = UDim2.new(0, 250, 0, 66)
+local cash = Instance.new("Frame"); cash.Name = "TurboCash"; cash.Position = UDim2.new(0, 20, 0, 48); cash.Size = UDim2.new(0, 190, 0, 48)
 cash.BackgroundColor3 = P.panel; cash.BorderSizePixel = 0; cash.Parent = root
 corner(cash, 0.3); stroke(cash, P.dark, 3); gradient(cash, P.panel)
 local coin = Instance.new("Frame"); coin.Position = UDim2.new(0, 10, 0, 10); coin.Size = UDim2.new(0, 46, 0, 46); coin.BackgroundColor3 = P.yellow; coin.BorderSizePixel = 0; coin.Parent = cash
 corner(coin, 0.5); stroke(coin, P.dark, 2.5)
 addText(coin, "$", UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0), P.panel, F_TITLE, 16, 34)
-local cashLabel = addText(cash, "$0", UDim2.new(0, 64, 0, 7), UDim2.new(1, -74, 1, -14), P.yellow, F_TITLE, 16, 34, true)
+local cashLabel = addText(cash, "0", UDim2.new(0, 64, 0, 7), UDim2.new(1, -74, 1, -14), P.yellow, F_TITLE, 16, 34, true)
 stroke(cashLabel, P.dark, 2.5)
-local incomeChip = Instance.new("Frame"); incomeChip.Position = UDim2.new(0, 20, 0, 120); incomeChip.Size = UDim2.new(0, 122, 0, 34); incomeChip.BackgroundColor3 = P.card; incomeChip.BorderSizePixel = 0; incomeChip.Parent = root
+local incomeChip = Instance.new("Frame"); incomeChip.Position = UDim2.new(0, 20, 0, 100); incomeChip.Size = UDim2.new(0, 122, 0, 28); incomeChip.BackgroundColor3 = P.card; incomeChip.BorderSizePixel = 0; incomeChip.Parent = root
 corner(incomeChip, 0.3); stroke(incomeChip, P.dark, 2.5)
 local incomeLabel = addText(incomeChip, "$0/sec", UDim2.new(0, 4, 0, 0), UDim2.new(1, -8, 1, 0), P.green, F_BODY, 9, 14)
-local activeChip = Instance.new("Frame"); activeChip.Position = UDim2.new(0, 148, 0, 120); activeChip.Size = UDim2.new(0, 122, 0, 34); activeChip.BackgroundColor3 = P.card; activeChip.BorderSizePixel = 0; activeChip.Parent = root
+local activeChip = Instance.new("Frame"); activeChip.Position = UDim2.new(0, 148, 0, 100); activeChip.Size = UDim2.new(0, 122, 0, 28); activeChip.BackgroundColor3 = P.card; activeChip.BorderSizePixel = 0; activeChip.Parent = root
 corner(activeChip, 0.3); stroke(activeChip, P.dark, 2.5)
 local activeLabel = addText(activeChip, "0", UDim2.new(0, 4, 0, 0), UDim2.new(1, -8, 1, 0), P.text, F_BODY, 9, 14)
 
@@ -207,50 +207,31 @@ local tutorialLabel = addText(tutorialFrame, "", UDim2.new(0, 12, 0, 4), UDim2.n
 local tutorialSkip, tutorialSkipLabel = addBtn(tutorialFrame, "TurboTutorialSkip", UDim2.new(1, -80, 0, 5), UDim2.new(0, 72, 0, 30), P.red, "SKIP", { radius = 0.3, maxSize = 13 })
 tutorialSkip.Activated:Connect(function() actionRequest:FireServer("tutorial_skip", "") end)
 
--- 3) left big menu buttons and right small buttons
+-- 3) left 2-column grid of compact icon buttons (Garage, Dealership, Shop, Rewards, Rebirth, Settings)
 local tabStrokes = {}
-local bigButtons = {}
-local menuItems = {
-	{ tab = "DEALERSHIP", icon = "D", color = P.green },
-	{ tab = "GARAGE", icon = "G", color = P.blue },
-	{ tab = "DRIVERS", icon = "D", color = P.yellow },
-	{ tab = "SHOP", icon = "S", color = P.green },
-	{ tab = "REWARDS", icon = "R", color = P.red },
+local gridItems = {
+	{ tab = "GARAGE", icon = Shared.HUD_ICONS.garage, color = P.blue },
+	{ tab = "DEALERSHIP", icon = Shared.HUD_ICONS.dealership, color = P.green },
+	{ tab = "SHOP", icon = Shared.HUD_ICONS.shop, color = P.green },
+	{ tab = "REWARDS", icon = Shared.HUD_ICONS.rewards, color = P.red },
+	{ tab = "REBIRTH", icon = Shared.HUD_ICONS.rebirth, color = P.yellow },
+	{ tab = "SETTINGS", icon = Shared.HUD_ICONS.settings, color = P.gray },
 }
-for i, item in ipairs(menuItems) do
-	local b = Instance.new("TextButton"); b.Name = "TurboBtn_" .. item.tab; b.Position = UDim2.new(0, 18, 0, 166 + (i - 1) * 80); b.Size = UDim2.new(0, 148, 0, 70)
+for i, item in ipairs(gridItems) do
+	local col = (i - 1) % 2
+	local row = math.floor((i - 1) / 2)
+	local b = Instance.new("TextButton"); b.Name = "TurboBtn_" .. item.tab
+	b.Position = UDim2.new(0, 18 + col * 86, 0, 166 + row * 74)
+	b.Size = UDim2.new(0, 78, 0, 68)
 	b.BackgroundColor3 = P.card; b.BorderSizePixel = 0; b.AutoButtonColor = false; b.Text = ""; b.Parent = root
-	corner(b, 0.28); tabStrokes[item.tab] = stroke(b, P.dark, 3); gradient(b, P.card)
-	local chip = Instance.new("Frame"); chip.Position = UDim2.new(0, 9, 0, 9); chip.Size = UDim2.new(0, 52, 0, 52); chip.BackgroundColor3 = item.color; chip.BorderSizePixel = 0; chip.Parent = b
-	corner(chip, 0.32); stroke(chip, P.dark, 2.5)
-	local iconLabel = addText(chip, item.icon, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0), P.text, F_TITLE, 18, 32)
-	stroke(iconLabel, P.dark, 2)
-	local lbl = addText(b, item.tab, UDim2.new(0, 68, 0, 8), UDim2.new(1, -72, 1, -16), P.text, F_BODY, 11, 17, true)
+	corner(b, 0.24); tabStrokes[item.tab] = stroke(b, P.dark, 3); gradient(b, P.card)
+	local chip = Instance.new("ImageLabel"); chip.Name = "Icon"; chip.Position = UDim2.new(0.5, -18, 0, 6); chip.Size = UDim2.new(0, 36, 0, 36)
+	chip.BackgroundTransparency = 1; chip.Image = item.icon or ""; chip.ScaleType = Enum.ScaleType.Fit; chip.Parent = b
+	local lbl = addText(b, item.tab, UDim2.new(0, 4, 1, -20), UDim2.new(1, -8, 0, 18), P.text, F_BODY, 8, 11)
 	stroke(lbl, P.dark, 2)
 	bounce(b)
 	local tabName = item.tab
 	b.Activated:Connect(function() playSound("toggle"); openPanel(tabName) end)
-	bigButtons[item.tab] = b
-end
-local smallTabs = {
-	{ tab = "DAILY", panel = "REWARDS", color = P.green }, { tab = "QUESTS", panel = "REWARDS", color = P.green },
-	{ tab = "INDEX", color = P.blue }, { tab = "RANKS", color = P.blue }, { tab = "REBIRTH", color = P.yellow }, { tab = "SETTINGS", color = P.gray }, { tab = "SELL", color = P.red },
-}
-for i, item in ipairs(smallTabs) do
-	local b = Instance.new("TextButton"); b.Name = "TurboSmall_" .. item.tab; b.AnchorPoint = Vector2.new(1, 0); b.Position = UDim2.new(1, -14, 0, 48 + (i - 1) * 40); b.Size = UDim2.new(0, 132, 0, 34)
-	b.BackgroundColor3 = item.color; b.BorderSizePixel = 0; b.AutoButtonColor = false; b.Text = ""; b.Parent = root
-	corner(b, 0.32); local st = stroke(b, P.dark, 2.5); gradient(b, item.color)
-	local lbl = addText(b, item.tab, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0), P.text, F_BODY, 9, 14)
-	stroke(lbl, P.dark, 2)
-	bounce(b)
-	local panelName = item.panel or item.tab
-	if item.tab == "DAILY" then tabStrokes["DAILY"] = st elseif item.tab == "QUESTS" then tabStrokes["QUESTS"] = st else tabStrokes[panelName] = tabStrokes[panelName] or st end
-	b.Activated:Connect(function()
-		playSound("toggle")
-		if item.tab == "DAILY" then openPanel("REWARDS", "DAILY")
-		elseif item.tab == "QUESTS" then openPanel("REWARDS", "QUESTS")
-		else openPanel(panelName) end
-	end)
 end
 
 -- 4) main panel with title, big X, scroll content and a bottom action bar
@@ -271,6 +252,12 @@ local content = Instance.new("ScrollingFrame"); content.Name = "TurboPanelConten
 content.Position = UDim2.new(0, 12, 0, 62); content.Size = UDim2.new(1, -24, 0, 296)
 content.CanvasSize = UDim2.new(0, 0, 0, 0); content.ScrollBarThickness = 6; content.ScrollBarImageColor3 = P.gray
 content.ClipsDescendants = true; content.Active = true; content.Parent = panel
+local subBar = Instance.new("Frame"); subBar.Name = "TurboSubBar"; subBar.BackgroundTransparency = 1; subBar.Position = UDim2.new(0, 12, 0, 50); subBar.Size = UDim2.new(1, -24, 0, 30); subBar.Visible = false; subBar.Parent = panel
+local subTabs = { "GARAGE", "DRIVERS", "SELL", "INDEX" }
+for i, name in ipairs(subTabs) do
+	local sb, sl = addBtn(subBar, "TurboSub_" .. name, UDim2.new((i-1)/4, 2, 0, 0), UDim2.new(0.25, -4, 1, 0), P.card, name, { radius = 0.25, minSize = 8, maxSize = 11 })
+	sb.Activated:Connect(function() playSound("toggle"); openPanel(name) end)
+end
 local bottomBar = Instance.new("Frame"); bottomBar.Name = "TurboBottomBar"; bottomBar.BackgroundTransparency = 1; bottomBar.Position = UDim2.new(0, 16, 1, -64); bottomBar.Size = UDim2.new(1, -32, 0, 52); bottomBar.Parent = panel
 local qtyBtn, qtyLabel = addBtn(bottomBar, "TurboQty", UDim2.new(0, 0, 0, 4), UDim2.new(0, 104, 0, 44), P.blue, "x1", { radius = 0.3, maxSize = 16 })
 local mainBtn, mainLabel = addBtn(bottomBar, "TurboMain", UDim2.new(0, 112, 0, 0), UDim2.new(1, -112, 0, 52), P.green, "BUY RANDOM CAR", { radius = 0.3, maxSize = 22 })
@@ -307,7 +294,7 @@ corner(revealCard, 0.08); stroke(revealCard, P.dark, 3); local revealGrad = grad
 local revealTitle = addText(revealCard, "???", UDim2.new(0, 20, 0, 26), UDim2.new(1, -40, 0, 90), P.yellow, F_TITLE, 30, 54); revealTitle.ZIndex = 47
 stroke(revealTitle, P.dark, 3)
 local revealSub = addText(revealCard, "The chest is opening...", UDim2.new(0, 24, 0, 130), UDim2.new(1, -48, 0, 70), P.text, F_BODY, 12, 18); revealSub.ZIndex = 47
-local revealHint = addText(revealCard, "CLICK TO CLOSE", UDim2.new(0, 24, 1, -46), UDim2.new(1, -48, 0, 26), P.gray, F_BODY, 9, 13); revealHint.ZIndex = 47
+local revealHint = addText(revealCard, "CLICK TO CLOSE", UDim2.new(0, 24, 1, -46), UDim2.new(1, -48, 0, 26), Color3.fromRGB(185, 195, 220), F_BODY, 9, 13); revealHint.ZIndex = 47
 local revealToken = 0
 revealOverlay.Activated:Connect(function() revealToken = revealToken + 1; revealOverlay.Visible = false; revealActive = false end)
 
@@ -390,7 +377,7 @@ local function buildGarage()
 	local y = 0
 	local cars = current.cars or {}
 	if #cars == 0 then
-		local empty = addText(content, "No cars yet. Claim a lot, then buy a random car below.", UDim2.new(0, 10, 0, 20), UDim2.new(1, -20, 0, 40), P.gray, F_BODY, 12, 16); y = 70
+		local empty = addText(content, "No cars yet. Claim a lot, then buy a random car below.", UDim2.new(0, 10, 0, 20), UDim2.new(1, -20, 0, 40), Color3.fromRGB(185, 195, 220), F_BODY, 12, 16); y = 70
 	end
 	for _, car in ipairs(cars) do
 		local tier = Shared.TIER_BY_INDEX[car.tier] or Shared.TIERS[1]
@@ -404,7 +391,7 @@ local function buildGarage()
 		local name = addText(card, string.format("%s  Lv %d", carLabel(car), tonumber(car.level) or 1), UDim2.new(0, 92, 0, 4), UDim2.new(1, -194, 0, 24), P.text, F_TITLE, 11, 19, true)
 		stroke(name, P.dark, 2)
 		addText(card, string.format("Speed %.1f  |  %s/lap  |  %s/sec", tonumber(car.speed) or 0, Shared.money(tonumber(car.income) or 0), Shared.money(tonumber(car.incomePerSec) or 0)), UDim2.new(0, 92, 0, 28), UDim2.new(1, -194, 0, 18), P.text, F_BODY, 7, 11, true)
-		addText(card, string.format("Laps %d  |  Earned %s  |  Sell %s", tonumber(car.laps) or 0, Shared.money(tonumber(car.totalEarned) or 0), Shared.money(tonumber(car.sellValue) or 0)), UDim2.new(0, 92, 0, 47), UDim2.new(1, -194, 0, 17), P.gray, F_BODY, 7, 10, true)
+		addText(card, string.format("Laps %d  |  Earned %s  |  Sell %s", tonumber(car.laps) or 0, Shared.money(tonumber(car.totalEarned) or 0), Shared.money(tonumber(car.sellValue) or 0)), UDim2.new(0, 92, 0, 47), UDim2.new(1, -194, 0, 17), Color3.fromRGB(185, 195, 220), F_BODY, 7, 10, true)
 		local queueCount = tonumber(car.queueCount) or 0
 		local statusText = STATUS_TEXT[car.status] or tostring(car.status or "")
 		if queueCount > 0 then statusText = string.format("QUEUED x%d  |  NEXT: pull in at checkpoint", queueCount) end
@@ -474,7 +461,7 @@ local function buildDealership()
 	local oddsLines = addText(oddsBox, tostring((current.shop and current.shop.oddsText) or "") .. string.format("\nIncome multiplier now: x%.2f%s", tonumber(current.incomeMultiplier) or 1, boostText), UDim2.new(0, 10, 0, 6), UDim2.new(1, -20, 1, -12), P.text, F_BODY, 8, 12, true)
 	oddsLines.TextYAlignment = Enum.TextYAlignment.Top
 	y = 130
-	addText(content, "BUY RANDOM CAR in the dealership only. Shows odds, pity and boost above. Use BUY x1 or BUY x5 below.", UDim2.new(0, 2, 0, y), UDim2.new(1, -12, 0, 30), P.gray, F_BODY, 9, 12, true)
+	addText(content, "BUY RANDOM CAR in the dealership only. Shows odds, pity and boost above. Use BUY x1 or BUY x5 below.", UDim2.new(0, 2, 0, y), UDim2.new(1, -12, 0, 30), Color3.fromRGB(185, 195, 220), F_BODY, 9, 12, true)
 	content.CanvasSize = UDim2.new(0, 0, 0, y + 40)
 end
 
@@ -602,7 +589,7 @@ end
 local function buildSell()
 	local y = 0
 	local cars = current.cars or {}
-	if #cars == 0 then addText(content, "No cars yet.", UDim2.new(0, 10, 0, 20), UDim2.new(1, -20, 0, 30), P.gray, F_BODY, 12, 16) y = 60 end
+	if #cars == 0 then addText(content, "No cars yet.", UDim2.new(0, 10, 0, 20), UDim2.new(1, -20, 0, 30), Color3.fromRGB(185, 195, 220), F_BODY, 12, 16) y = 60 end
 	for _, car in ipairs(cars) do
 		local tier = Shared.TIER_BY_INDEX[car.tier] or Shared.TIERS[1]
 		local row = Instance.new("Frame"); row.Name = "TurboSellRow_" .. tostring(car.id); row.Position = UDim2.new(0, 2, 0, y); row.Size = UDim2.new(1, -12, 0, 64)
@@ -633,7 +620,7 @@ local function buildIndex()
 		local chip = Instance.new("Frame"); chip.Position = UDim2.new(0, 8, 0, 11); chip.Size = UDim2.new(0, 24, 0, 24); chip.BackgroundColor3 = tier.color; chip.BorderSizePixel = 0; chip.Parent = row; corner(chip, 0.3); stroke(chip, P.dark, 2)
 		local found = item.discovered == true
 		local txt = string.format("%s  -  %s  -  owned %d  -  sell $%s", tostring(item.name), found and "FOUND" or "LOCKED", tonumber(item.owned) or 0, tostring(item.sellBase or 0))
-		addText(row, txt, UDim2.new(0, 40, 0, 0), UDim2.new(1, -48, 1, 0), found and P.text or P.gray, F_BODY, 8, 12, true)
+		addText(row, txt, UDim2.new(0, 40, 0, 0), UDim2.new(1, -48, 1, 0), found and P.text or Color3.fromRGB(185, 195, 220), F_BODY, 8, 12, true)
 		y = y + 52
 	end
 	content.CanvasSize = UDim2.new(0, 0, 0, y)
@@ -643,7 +630,7 @@ local function buildRanks()
 	local y = 0
 	local list = current.leaderboard or {}
 	if #list == 0 then
-		addText(content, "No players yet.", UDim2.new(0, 10, 0, 20), UDim2.new(1, -20, 0, 30), P.gray, F_BODY, 12, 16); y = 60
+		addText(content, "No players yet.", UDim2.new(0, 10, 0, 20), UDim2.new(1, -20, 0, 30), Color3.fromRGB(185, 195, 220), F_BODY, 12, 16); y = 60
 	end
 	for i, entry in ipairs(list) do
 		local row = Instance.new("Frame"); row.Name = "TurboRankRow_" .. tostring(i); row.Position = UDim2.new(0, 2, 0, y); row.Size = UDim2.new(1, -12, 0, 46)
@@ -759,7 +746,7 @@ local function buildSettings()
 		b.Activated:Connect(function() settings.quality = name; refreshQuality() end)
 	end
 	refreshQuality()
-	addText(content, "Settings apply on this device for this session. HIGH keeps all car effects; LOW turns off trails and particles for speed.", UDim2.new(0, 6, 0, y + 4), UDim2.new(1, -12, 0, 56), P.gray, F_BODY, 8, 12, true).TextYAlignment = Enum.TextYAlignment.Top
+	addText(content, "Settings apply on this device for this session. HIGH keeps all car effects; LOW turns off trails and particles for speed.", UDim2.new(0, 6, 0, y + 4), UDim2.new(1, -12, 0, 56), Color3.fromRGB(185, 195, 220), F_BODY, 8, 12, true).TextYAlignment = Enum.TextYAlignment.Top
 	content.CanvasSize = UDim2.new(0, 0, 0, y + 70)
 end
 
@@ -837,6 +824,7 @@ end
 openPanel = function(tabName, section)
 	openTab = tabName
 	panel.Visible = true
+	subBar.Visible = (tabName == "GARAGE" or tabName == "DRIVERS" or tabName == "SELL" or tabName == "INDEX")
 	title.Text = tabName
 	updateTabOutlines()
 	refreshTab(false)
@@ -846,6 +834,7 @@ end
 closePanel = function()
 	openTab = nil
 	panel.Visible = false
+	subBar.Visible = false
 	updateTabOutlines()
 end
 mainBtn.Activated:Connect(function()
@@ -989,9 +978,23 @@ local function applyState(snapshot)
 		dailyShownOnce = true
 		task.delay(0.8, function() if openTab == nil then openPanel("DAILY") end end)
 	end
-	cashLabel.Text = Shared.money(current.cash)
+	cashLabel.Text = Shared.formatNumber(current.cash)
 	incomeLabel.Text = Shared.money(current.incomePerSec) .. "/sec"
-	activeLabel.Text = tostring(current.activeCarCount)
+	activeLabel.Text = string.format("Cars %d/%d", tonumber(current.activeCarCount) or 0, tonumber(current.maxCars) or Shared.MAX_CARS)
+	-- update ranks board
+	pcall(function()
+		local world = workspace:FindFirstChild("RacingTycoonWorld")
+		local board = world and world:FindFirstChild("RanksBoard")
+		local gui = board and board:FindFirstChild("RanksGui")
+		local lbl = gui and gui:FindFirstChild("RanksText")
+		if lbl then
+			local lines = {}
+			for i, e in ipairs(current.leaderboard or {}) do
+				lines[#lines+1] = string.format("%d. %s - %s", i, tostring(e.name), Shared.money(tonumber(e.earned) or 0))
+			end
+			lbl.Text = #lines > 0 and table.concat(lines, "\n") or "RANKS"
+		end
+	end)
 	local notice = current.notice
 	noticeLabel.Text = notice
 	if notice ~= lastNotice then
@@ -1054,11 +1057,19 @@ fxEvent.OnClientEvent:Connect(function(payload)
 	elseif payload.type == "collision" then
 		playSound("collision", 0.6, 1.0)
 	elseif payload.type == "fling" then
+		playSound("collision", 0.6, 1.0)
+		playSound("whoosh", 0.4, 1.1)
 		local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if hrp then pcall(function() hrp.AssemblyLinearVelocity = payload.velocity end) end
+		local vel = payload.velocity
+		if typeof(vel) == "Vector3" then
+			-- clamp so the player is never thrown out of the map
+			if vel.Magnitude > 90 then vel = vel.Unit * 90 end
+			if vel.Y > 50 then vel = Vector3.new(vel.X, 50, vel.Z) end
+		end
+		if hrp then pcall(function() hrp.AssemblyLinearVelocity = vel end) end
 		if hum then pcall(function() hum.PlatformStand = true; hum:ChangeState(Enum.HumanoidStateType.Ragdoll) end) end
-		task.delay(tonumber(payload.airTime) or 1.5, function()
+		task.delay(tonumber(payload.airTime) or 1.2, function()
 			if hum and hum.Parent then pcall(function() hum.PlatformStand = false; hum:ChangeState(Enum.HumanoidStateType.GettingUp) end) end
 		end)
 	elseif payload.type == "secret_finish" then
@@ -1077,6 +1088,8 @@ end)
 -- the latest server CFrame so motion looks smooth. Server stays authoritative.
 local RunService = game:GetService("RunService")
 local smoothCars = {}
+local carModels = {}
+local carEngineSounds = {}
 local function trackCarModel(model)
 	if smoothCars[model] then return end
 	local data = { parts = {} }
@@ -1091,6 +1104,7 @@ local function trackCarModel(model)
 		end
 	end
 	smoothCars[model] = data
+	carModels[model] = { lastPos = nil, lastTime = 0, speed = 0, whooshCd = 0 }
 	model.AncestryChanged:Connect(function()
 		if not model.Parent then smoothCars[model] = nil end
 	end)
@@ -1133,3 +1147,94 @@ RunService.RenderStepped:Connect(function(dt)
 end)
 
 layoutRoot()
+
+-- ===== car pass-by engine sounds (client side) =====
+local function updateCarSounds(dt)
+	if not settings.sound then return end
+	local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local camPos = (workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position) or (hrp and hrp.Position) or Vector3.new(0,0,0)
+	-- collect active car models
+	local list = {}
+	for model, info in pairs(carModels) do
+		if model.Parent then
+			local root = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+			if root then
+				local pos = root.Position
+				local dist = (pos - camPos).Magnitude
+				-- speed estimate
+				if info.lastPos then
+					local dt2 = math.max(0.001, os.clock() - info.lastTime)
+					info.speed = (pos - info.lastPos).Magnitude / dt2
+				end
+				info.lastPos = pos
+				info.lastTime = os.clock()
+				list[#list+1] = { model = model, info = info, root = root, pos = pos, dist = dist }
+			end
+		else
+			carModels[model] = nil
+			if carEngineSounds[model] then pcall(function() carEngineSounds[model]:Destroy() end); carEngineSounds[model] = nil end
+		end
+	end
+	table.sort(list, function(a,b) return a.dist < b.dist end)
+	-- only nearest 6 play
+	local playing = {}
+	for i = 1, math.min(6, #list) do playing[list[i].model] = true end
+	for _, entry in ipairs(list) do
+		local model = entry.model; local info = entry.info
+		local snd = carEngineSounds[model]
+		if not snd then
+			snd = Instance.new("Sound")
+			snd.Name = "TurboCarEngine"
+			snd.SoundId = "rbxassetid://" .. tostring(Shared.CAR_ENGINE_SOUND or 6593564565)
+			snd.Looped = true
+			snd.RollOffMaxDistance = 120
+			snd.RollOffMode = Enum.RollOffMode.InverseTapered
+			snd.EmitterSize = 4
+			snd.Parent = entry.root
+			carEngineSounds[model] = snd
+		end
+		local vol = (settings.sfxVolume or 1) * 0.25
+		if not settings.sound then vol = 0 end
+		snd.Volume = vol
+		if playing[model] then
+			if not snd.IsPlaying then pcall(function() snd:Play() end) end
+			-- pitch by speed
+			local pitch = 0.8 + math.clamp(info.speed / 80, 0, 1.2)
+			snd.PlaybackSpeed = pitch
+		else
+			if snd.IsPlaying then pcall(function() snd:Stop() end) end
+		end
+		-- whoosh when passes close to local player
+		if hrp then
+			local d = (entry.pos - hrp.Position).Magnitude
+			if d < 12 and info.speed > 20 then
+				local now = os.clock()
+				if now >= (info.whooshCd or 0) then
+					info.whooshCd = now + 2.0
+					-- play short whoosh at player
+					local w = Instance.new("Sound")
+					w.SoundId = "rbxassetid://" .. tostring(Shared.CAR_WHOOSH_SOUND or 12222095)
+					w.Volume = (settings.sfxVolume or 1) * 0.35
+					w.Parent = hrp
+					pcall(function() hrp.Parent:FindFirstChildOfClass("Humanoid") end)
+					pcall(function() SoundService:PlayLocalSound(w) end)
+					Debris:AddItem(w, 2)
+				end
+			end
+		end
+	end
+end
+RunService.RenderStepped:Connect(function(dt)
+	pcall(updateCarSounds, dt)
+end)
+
+-- ===== ranks board in the world =====
+task.spawn(function()
+	task.wait(2)
+	local world = workspace:FindFirstChild("RacingTycoonWorld")
+	if not world then return end
+	if world:FindFirstChild("RanksBoard") then return end
+	local board = Instance.new("Part"); board.Name = "RanksBoard"; board.Anchored = true; board.Size = Vector3.new(12, 8, 1); board.CFrame = CFrame.new(0, 6, 20); board.Color = Color3.fromRGB(24,34,65); board.Material = Enum.Material.SmoothPlastic; board.Parent = world
+	local gui = Instance.new("SurfaceGui"); gui.Name = "RanksGui"; gui.Face = Enum.NormalId.Front; gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud; gui.PixelsPerStud = 40; gui.Parent = board
+	local lbl = Instance.new("TextLabel"); lbl.Name = "RanksText"; lbl.BackgroundTransparency = 1; lbl.Size = UDim2.fromScale(1,1); lbl.Text = "RANKS"; lbl.Font = Enum.Font.LuckiestGuy; lbl.TextColor3 = Color3.fromRGB(255,255,255); lbl.TextScaled = true; lbl.Parent = gui
+end)

@@ -348,6 +348,28 @@ function Shared.garageThemeStage(lifeEarned)
 	return 1
 end
 
+-- HUD icon asset ids (Phase 5)
+Shared.HUD_ICONS = {
+	garage = "rbxassetid://101953044632807",
+	dealership = "rbxassetid://120628031716892",
+	shop = "rbxassetid://120628031716892",
+	rewards = "rbxassetid://122416766679510",
+	rebirth = "rbxassetid://80234316052758",
+	settings = "rbxassetid://119570973950437",
+}
+-- Car pass-by audio options (Phase 5). Current picks are the first entries.
+Shared.CAR_ENGINE_OPTIONS = {
+	{ id = 6593564565, title = "Engine Sound Loop 1", creator = "Czlopek" },
+	{ id = 6667206432, title = "Engine Sound Loop 7", creator = "Czlopek" },
+	{ id = 338224404, title = "V8 Engine Sound 2", creator = "Daliaxez" },
+}
+Shared.CAR_WHOOSH_OPTIONS = {
+	{ id = 12222095, title = "Rocket whoosh 01", creator = "Roblox" },
+	{ id = 9119227893, title = "Slow Whoosh Beefy Airy Pass By 2", creator = "ProSoundEffects" },
+}
+Shared.CAR_ENGINE_SOUND = 6593564565
+Shared.CAR_WHOOSH_SOUND = 12222095
+
 -- Secret car display names (Phase 4g)
 function Shared.secretCarName(secretType)
 	if secretType == "tung" then return "Tung Tung Sahur" end

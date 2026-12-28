@@ -428,26 +428,35 @@ task.spawn(function()
 	task.wait(2)
 	local world = Workspace:FindFirstChild("RacingTycoonWorld")
 	if not world then return end
+	local signParts = {}
 	for _, desc in ipairs(world:GetDescendants()) do
 		if desc:IsA("TextLabel") then
 			local txt = tostring(desc.Text or "")
 			if txt:upper():find("DEALERSHIP") then
-				local parent = desc.Parent
-				-- enlarge text
 				desc.TextScaled = true
-				local gui = parent
+				local gui = desc.Parent
 				if gui and gui:IsA("SurfaceGui") then
 					local part = gui.Parent
 					if part and part:IsA("BasePart") then
-						-- move sign up and forward a bit
 						part.CFrame = part.CFrame + Vector3.new(0, 6, 0)
 						part.Size = Vector3.new(math.max(part.Size.X, 12), math.max(part.Size.Y, 2), part.Size.Z)
+						signParts[#signParts+1] = part
 					end
 				end
 			end
 		end
-		if desc:IsA("BasePart") and (desc.Name:lower():find("showroom") or desc.Name:lower():find("column")) then
-			-- lower any clipping column slightly? leave as is
+	end
+	-- keep only the first sign; delete others and their supports
+	for i = 2, #signParts do
+		local p = signParts[i]
+		if p and p.Parent then
+			-- delete nearby support parts
+			for _, d in ipairs(world:GetDescendants()) do
+				if d:IsA("BasePart") and d ~= p and (d.Position - p.Position).Magnitude < 6 and (d.Name:lower():find("support") or d.Name:lower():find("column") or d.Name:lower():find("post")) then
+					pcall(function() d:Destroy() end)
+				end
+			end
+			pcall(function() p:Destroy() end)
 		end
 	end
 end)

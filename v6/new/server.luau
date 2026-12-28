@@ -1235,6 +1235,15 @@ local function autoUpgradeTick(state)
 	end
 end
 
+local function distancePointToSegment(point, a, b)
+	local ab = b - a
+	local t = 0
+	if ab.Magnitude > 0.0001 then
+		t = math.clamp((point - a):Dot(ab) / ab:Dot(ab), 0, 1)
+	end
+	local closest = a + ab * t
+	return (point - closest).Magnitude
+end
 RunService.Heartbeat:Connect(function(dt)
 	local step = math.min(dt, 0.05)
 	for player, state in pairs(states) do
@@ -1263,45 +1272,50 @@ RunService.Heartbeat:Connect(function(dt)
 							pcall(function() fxEvent:FireClient(player, { type = "whoosh" }) end)
 						end
 					end
-					if now >= car._hitCd then
-						local hitSomeone = false
+						-- Segment-based hit check (no Touched): test car path this frame vs player parts.
+						local travelDir = currentPosition - previousPosition
+						local horiz = Vector3.new(travelDir.X, 0, travelDir.Z)
+						if horiz.Magnitude < 0.001 then horiz = Vector3.new(1, 0, 0) end
+						horiz = horiz.Unit
+						local speedScale = math.clamp(tonumber(car.speed) or 60, 20, 90)
+						local immunity = state._hitImmunity or {}
+						state._hitImmunity = immunity
 						for _, pl in ipairs(Players:GetPlayers()) do
 							local char = pl.Character
 							if char and char.Parent then
-								local closest = math.huge
-								for _, part in ipairs(char:GetDescendants()) do
-									if part:IsA("BasePart") then
-										local d = (part.Position - currentPosition).Magnitude
-										if d < closest then closest = d end
-									end
-								end
-								if closest < 4.5 then
-									hitSomeone = true
-									local hrp = char:FindFirstChild("HumanoidRootPart")
-									local hum = char:FindFirstChildOfClass("Humanoid")
-									if hrp and hum then
-										local away = (hrp.Position - currentPosition); away = Vector3.new(away.X, 0, away.Z)
-										if away.Magnitude < 0.1 then away = Vector3.new(0, 0, 1) end
-										away = away.Unit
-										local airTime = math.clamp((hrp.Velocity.Magnitude / 20) + 0.5, 0.8, 4)
-										local vel = away * 45 + Vector3.new(0, 30, 0)
-										pcall(function() hrp.AssemblyLinearVelocity = vel end)
-										pcall(function() hum.PlatformStand = true end)
-										pcall(function() hum:ChangeState(Enum.HumanoidStateType.Ragdoll) end)
-										pcall(function() fxEvent:FireClient(pl, { type = "collision" }) end)
-										pcall(function() fxEvent:FireClient(pl, { type = "fling", velocity = vel, airTime = airTime }) end)
-										task.delay(airTime, function()
-											pcall(function() if hum and hum.Parent then hum.PlatformStand = false; hum:ChangeState(Enum.HumanoidStateType.GettingUp) end end)
-										end)
+								local hrp = char:FindFirstChild("HumanoidRootPart")
+								local hum = char:FindFirstChildOfClass("Humanoid")
+								if hrp and hum and hum.Health > 0 then
+									local untilTime = immunity[pl] or 0
+									if now >= untilTime then
+										local closest = math.huge
+										for _, part in ipairs(char:GetDescendants()) do
+											if part:IsA("BasePart") then
+												local d = distancePointToSegment(part.Position, previousPosition, currentPosition)
+												if d < closest then closest = d end
+											end
+										end
+										if closest < 5.0 then
+											local onTrack = true
+											for _, lot in ipairs((world and world:FindFirstChild("Lots") and world:FindFirstChild("Lots"):GetChildren()) or {}) do
+												local interior = lot:FindFirstChild("Interior")
+												if interior and hrp.Position.X >= (lot:GetAttribute("CenterX") or 0) - 40 and hrp.Position.X <= (lot:GetAttribute("CenterX") or 0) + 40 and hrp.Position.Z >= (lot:GetAttribute("CenterZ") or 0) - 40 and hrp.Position.Z <= (lot:GetAttribute("CenterZ") or 0) + 40 then
+													onTrack = false
+												end
+											end
+											if onTrack then
+												immunity[pl] = now + 2.0
+												local airTime = 1.2
+												local vel = horiz * speedScale + Vector3.new(0, math.clamp(speedScale * 0.5, 18, 45), 0)
+												pcall(function() fxEvent:FireClient(pl, { type = "collision" }) end)
+												pcall(function() fxEvent:FireClient(pl, { type = "fling", velocity = vel, airTime = airTime }) end)
+											end
+										end
 									end
 								end
 							end
 						end
-						if hitSomeone then
-							car._hitCd = now + 2.0
-						end
 					end
-				end
 				if finishS == nil and wasActive and (car.status == "active" or car.status == "recalling") and crossedFinish(previousPosition, currentPosition, state.lot) then lapsCompleted = 1 end
 				if lapsCompleted > 0 then
 					local baseGained = Shared.round2(car.income * lapsCompleted * mult)
