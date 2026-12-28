@@ -72,6 +72,10 @@ local SOUND_IDS = {
 	levelup = "rbxasset://sounds/bass.wav",
 	error = "rbxasset://sounds/switch.wav",
 	spark = "rbxasset://sounds/snap.wav",
+	secret_finish = "rbxassetid://132377870366381",
+	secret_pass = "rbxassetid://108306323478967",
+	secret_aura = "rbxassetid://137538699028808",
+	secret_aura_finish = "rbxassetid://123582256549202",
 }
 local function playSound(name, volume, pitch)
 	if not settings.sound then return end
@@ -958,6 +962,14 @@ fxEvent.OnClientEvent:Connect(function(payload)
 		playSound("whoosh", 0.35, 1.0)
 	elseif payload.type == "collision" then
 		playSound("collision", 0.6, 1.0)
+	elseif payload.type == "secret_finish" then
+		playSound("secret_finish", 0.5, 1.0)
+	elseif payload.type == "secret_pass" then
+		playSound("secret_pass", 0.4, 1.0)
+	elseif payload.type == "secret_aura" then
+		playSound("secret_aura", 0.35, 1.0)
+	elseif payload.type == "secret_aura_finish" then
+		playSound("secret_aura_finish", 0.55, 1.0)
 	end
 end)
 

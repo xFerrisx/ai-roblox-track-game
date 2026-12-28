@@ -567,10 +567,41 @@ local function makeCarPart(model, parts, name, size, offset, color, material, sh
 	p.Parent = model; table.insert(parts, { part = p, offset = offset }); return p
 end
 
+local function buildTungTungModel(state, car, model, root, parts)
+	local tier = Shared.TIER_BY_INDEX[car.tier] or Shared.TIERS[1]
+	-- Tall wooden-figure shape: vertical body + round head + arms
+	makeCarPart(model, parts, "Body", Vector3.new(1.6, 4.2, 1.6), CFrame.new(0, 2.3, 0), Color3.fromRGB(120, 78, 42), Enum.Material.Wood)
+	makeCarPart(model, parts, "Head", Vector3.new(2.0, 2.0, 2.0), CFrame.new(0, 5.6, 0), Color3.fromRGB(200, 150, 95), Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+	makeCarPart(model, parts, "ArmL", Vector3.new(0.5, 2.6, 0.5), CFrame.new(-1.3, 3.0, 0), Color3.fromRGB(120, 78, 42), Enum.Material.Wood)
+	makeCarPart(model, parts, "ArmR", Vector3.new(0.5, 2.6, 0.5), CFrame.new(1.3, 3.0, 0), Color3.fromRGB(120, 78, 42), Enum.Material.Wood)
+	makeCarPart(model, parts, "LegL", Vector3.new(0.6, 1.4, 0.6), CFrame.new(-0.45, 0.7, 0), Color3.fromRGB(90, 60, 32), Enum.Material.Wood)
+	makeCarPart(model, parts, "LegR", Vector3.new(0.6, 1.4, 0.6), CFrame.new(0.45, 0.7, 0), Color3.fromRGB(90, 60, 32), Enum.Material.Wood)
+	-- eyes
+	makeCarPart(model, parts, "EyeL", Vector3.new(0.35, 0.35, 0.2), CFrame.new(-0.45, 5.7, -0.95), Color3.fromRGB(20, 20, 20), Enum.Material.Neon)
+	makeCarPart(model, parts, "EyeR", Vector3.new(0.35, 0.35, 0.2), CFrame.new(0.45, 5.7, -0.95), Color3.fromRGB(20, 20, 20), Enum.Material.Neon)
+	-- secret glow
+	local highlight = Instance.new("Highlight"); highlight.Name = "TierGlow"; highlight.Adornee = model; highlight.FillColor = Color3.fromRGB(0, 255, 200); highlight.OutlineColor = Color3.fromRGB(255, 255, 255); highlight.FillTransparency = 0.5; highlight.OutlineTransparency = 0; highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; highlight.Parent = model
+	local secretFx = Instance.new("ParticleEmitter"); secretFx.Name = "SecretAura"; secretFx.Color = ColorSequence.new(Color3.fromRGB(0,255,200)); secretFx.LightEmission = 1; secretFx.Size = NumberSequence.new({NumberSequenceKeypoint.new(0,0.6),NumberSequenceKeypoint.new(1,0)}); secretFx.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(1,1)}); secretFx.Lifetime = NumberRange.new(0.6,1.2); secretFx.Speed = NumberRange.new(1,3); secretFx.SpreadAngle = Vector2.new(180,180); secretFx.Rate = 18; secretFx.Parent = root
+	car.secretFx = secretFx
+end
+
 local function buildCarModel(state, car)
 	local tier = Shared.TIER_BY_INDEX[car.tier] or Shared.TIERS[1]
+	if car.secretType == "tung" then
+		local model = Instance.new("Model"); model.Name = "Car_" .. tostring(car.id)
+		model:SetAttribute("CarId", car.id); model:SetAttribute("OwnerUserId", state.player.UserId); model:SetAttribute("Tier", car.tier); model:SetAttribute("TierId", tier.id); model:SetAttribute("Speed", car.speed); model:SetAttribute("Income", car.income); model:SetAttribute("Level", car.level); model:SetAttribute("SecretType", "tung")
+		local parts = {}
+		local root = Instance.new("Part"); root.Name = "Root"; root.Anchored = true; root.CanCollide = false; root.CanTouch = false; root.CanQuery = false; root.Transparency = 1; root.Size = Vector3.new(0.2,0.2,0.2); root.TopSurface = Enum.SurfaceType.Smooth; root.BottomSurface = Enum.SurfaceType.Smooth; root.Parent = model; model.PrimaryPart = root
+		table.insert(parts, { part = root, offset = CFrame.new() })
+		buildTungTungModel(state, car, model, root, parts)
+		local interior = state.lot and state.lot:FindFirstChild("Interior")
+		local activeCars = interior and interior:FindFirstChild("ActiveCars")
+		model.Parent = activeCars
+		car.model = model; car.root = root; car.parts = parts
+		return model
+	end
 	local model = Instance.new("Model"); model.Name = "Car_" .. tostring(car.id)
-	model:SetAttribute("CarId", car.id); model:SetAttribute("OwnerUserId", state.player.UserId); model:SetAttribute("Tier", car.tier); model:SetAttribute("TierId", tier.id); model:SetAttribute("Speed", car.speed); model:SetAttribute("Income", car.income); model:SetAttribute("Level", car.level)
+	model:SetAttribute("CarId", car.id); model:SetAttribute("OwnerUserId", state.player.UserId); model:SetAttribute("Tier", car.tier); model:SetAttribute("TierId", tier.id); model:SetAttribute("Speed", car.speed); model:SetAttribute("Income", car.income); model:SetAttribute("Level", car.level); model:SetAttribute("SecretType", car.secretType or "")
 	local parts = {}
 	local root = Instance.new("Part"); root.Name = "Root"; root.Anchored = true; root.CanCollide = false; root.CanTouch = false; root.CanQuery = false; root.Transparency = 1; root.Size = Vector3.new(0.2, 0.2, 0.2); root.TopSurface = Enum.SurfaceType.Smooth; root.BottomSurface = Enum.SurfaceType.Smooth; root.Parent = model; model.PrimaryPart = root
 	table.insert(parts, { part = root, offset = CFrame.new() })
@@ -1272,6 +1303,14 @@ RunService.Heartbeat:Connect(function(dt)
 					end
 					local gained = Shared.round2(baseGained + secretBonus)
 					state.cash = Shared.round2(Shared.safeNumber(state.cash + gained, 0, 0, Shared.MAX_CASH))
+					-- secret car sounds/effects on finish
+					if car.secretType == "tung" then
+						pcall(function() fxEvent:FireClient(player, { type = "secret_finish", secretType = "tung" }) end)
+					elseif car.secretType == "67" then
+						pcall(function() fxEvent:FireClient(player, { type = "secret_pass", secretType = "67" }) end)
+					elseif car.secretType == "aura" then
+						pcall(function() fxEvent:FireClient(player, { type = "secret_aura_finish", secretType = "aura", count = math.max(0, #state.cars - 1) }) end)
+					end
 					car.laps = (car.laps or 0) + lapsCompleted; car.totalEarned = (car.totalEarned or 0) + gained
 					state.questProgress.laps = (state.questProgress.laps or 0) + lapsCompleted
 					state.questProgress.earn = (state.questProgress.earn or 0) + gained
