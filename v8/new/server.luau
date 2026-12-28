@@ -1818,38 +1818,112 @@ do
 	buildStationInTemplate(lotTemplateLeft, -1)
 	buildStationInTemplate(lotTemplateRight, 1)
 
-	-- Raise garage walls and roof for more headroom (Phase 4f).
-	local function raiseGarageTemplate(template)
+	-- Full garage rebuild (Phase 5b): replace old geometry with a clean shell.
+	local function rebuildGarageTemplate(template, sideSign)
 		if not template then return end
-		local floor = template:FindFirstChild("GarageFloor", true)
-		local floorTop = floor and (floor.Position.Y + floor.Size.Y / 2) or 0
-		local station = template:FindFirstChild("TurboUpgradeStation", true)
-		local factor = 2.0
-		for _, d in ipairs(template:GetDescendants()) do
-			if d:IsA("BasePart") and not (station and d:IsDescendantOf(station)) and d.Name ~= "GarageFloor" and d.Name ~= "UpgradePad" and d.Name ~= "ActiveCars" and d.Position.Y >= floorTop + 1.5 then
-				local oldH = d.Size.Y
-			local newH = oldH * factor
-			d.Size = Vector3.new(d.Size.X, newH, d.Size.Z)
-			d.Position = Vector3.new(d.Position.X, d.Position.Y + (newH - oldH) / 2, d.Position.Z)
+		local tPad = template:FindFirstChild("UpgradePad", true)
+		local tFloor = template:FindFirstChild("GarageFloor", true)
+		if not tPad or not tFloor then return end
+		local center = tPad.Position
+		local floorTop = tFloor.Position.Y + tFloor.Size.Y / 2
+		local exitPoint = template:FindFirstChild("TrackExitPoint", true)
+		local openDir
+		if exitPoint then
+			local d = Vector3.new(exitPoint.Position.X - center.X, 0, exitPoint.Position.Z - center.Z)
+			if d.Magnitude > 0.1 then openDir = d.Unit end
 		end
-		-- also raise the station arch? keep as is.
-	end
-	end
-	raiseGarageTemplate(lotTemplateLeft)
-	raiseGarageTemplate(lotTemplateRight)
-	-- Remove stray green slab across the front of both garages.
-	for _, template in ipairs({ lotTemplateLeft, lotTemplateRight }) do
-		if template then
-			for _, d in ipairs(template:GetDescendants()) do
-				if d:IsA("BasePart") then
-					local c = d.Color
-					if c.G > 0.6 and c.R < 0.4 and c.B < 0.4 and d.Size.Y < 2 then
-						pcall(function() d:Destroy() end)
-					end
+		if not openDir then openDir = Vector3.new(sideSign or 1, 0, 0) end
+		local side = Vector3.new(-openDir.Z, 0, openDir.X)
+		local yaw = math.atan2(openDir.X, openDir.Z)
+		local width = math.max(20, tFloor.Size.X)
+		local depth = math.max(24, tFloor.Size.Z)
+		local height = 16
+		local halfW = width / 2
+		local halfD = depth / 2
+		local station = template:FindFirstChild("TurboUpgradeStation", true)
+		-- delete old geometry (keep floor, pad, active cars, exit point, station)
+		for _, d in ipairs(template:GetDescendants()) do
+			if d:IsA("BasePart") then
+				if d == tFloor or d == tPad or d == exitPoint then
+					-- keep
+				elseif station and d:IsDescendantOf(station) then
+					-- keep station
+				else
+					pcall(function() d:Destroy() end)
 				end
 			end
 		end
+		local function mk(name, size, pos, color, material, transparency)
+			local p = Instance.new("Part")
+			p.Name = name; p.Anchored = true; p.Size = size; p.CFrame = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
+			p.Color = color; p.Material = material or Enum.Material.SmoothPlastic
+			p.CanCollide = true; p.CanTouch = false; p.CanQuery = false; p.CastShadow = false
+			p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
+			if transparency then p.Transparency = transparency end
+			p.Parent = template
+			return p
+		end
+		local function rotPos(openAlong, sideAlong, y)
+			return center + openDir * openAlong + side * sideAlong + Vector3.new(0, y, 0)
+		end
+		local wallColor = Color3.fromRGB(230, 230, 235)
+		local trimColor = Color3.fromRGB(229, 32, 43)
+		local glassColor = Color3.fromRGB(180, 210, 240)
+		-- corner pillars
+		for _, sx in ipairs({ -halfW, halfW }) do
+			for _, sz in ipairs({ -halfD, halfD }) do
+				mk("CornerPillar", Vector3.new(1.2, height, 1.2), rotPos(sz, sx, floorTop + height/2), Color3.fromRGB(60, 60, 65))
+			end
+		end
+		-- back wall
+		mk("BackWall", Vector3.new(width, height, 1), rotPos(-halfD, 0, floorTop + height/2), wallColor)
+		-- side walls
+		mk("LeftWall", Vector3.new(1, height, depth), rotPos(0, -halfW, floorTop + height/2), wallColor)
+		mk("RightWall", Vector3.new(1, height, depth), rotPos(0, halfW, floorTop + height/2), wallColor)
+		-- front wall segments around door (door 12 wide x 11 high)
+		local doorW = 12
+		local doorH = 11
+		local sideSeg = (width - doorW) / 2
+		mk("FrontWallLeft", Vector3.new(sideSeg, height, 1), rotPos(halfD, -halfW + sideSeg/2, floorTop + height/2), wallColor)
+		mk("FrontWallRight", Vector3.new(sideSeg, height, 1), rotPos(halfD, halfW - sideSeg/2, floorTop + height/2), wallColor)
+		mk("FrontLintel", Vector3.new(doorW, height - doorH, 1), rotPos(halfD, 0, floorTop + doorH + (height - doorH)/2), wallColor)
+		-- roof
+		mk("Roof", Vector3.new(width + 2, 1, depth + 2), rotPos(0, 0, floorTop + height + 0.5), Color3.fromRGB(40, 40, 45))
+		-- red trim along roof edges
+		mk("TrimFront", Vector3.new(width + 2.2, 0.4, 0.4), rotPos(halfD + 0.1, 0, floorTop + height + 0.2), trimColor)
+		mk("TrimBack", Vector3.new(width + 2.2, 0.4, 0.4), rotPos(-halfD - 0.1, 0, floorTop + height + 0.2), trimColor)
+		mk("TrimLeft", Vector3.new(0.4, 0.4, depth + 2.2), rotPos(0, -halfW - 0.1, floorTop + height + 0.2), trimColor)
+		mk("TrimRight", Vector3.new(0.4, 0.4, depth + 2.2), rotPos(0, halfW + 0.1, floorTop + height + 0.2), trimColor)
+		-- large windows in side walls
+		for _, sx in ipairs({ -halfW, halfW }) do
+			for _, wz in ipairs({ -depth/4, depth/4 }) do
+				mk("Window", Vector3.new(0.15, 6, 7), rotPos(wz, sx, floorTop + 8), glassColor, Enum.Material.Glass, 0.35)
+			end
+		end
+		-- ceiling lights
+		for _, wz in ipairs({ -depth/3, 0, depth/3 }) do
+			local lightPart = mk("CeilingLight", Vector3.new(2, 0.3, 2), rotPos(wz, 0, floorTop + height - 0.2), Color3.fromRGB(255, 245, 210), Enum.Material.Neon)
+			local pl = Instance.new("PointLight"); pl.Range = 18; pl.Brightness = 0.9; pl.Color = Color3.fromRGB(255, 240, 200); pl.Parent = lightPart
+		end
+		-- tool wall on back wall
+		mk("ToolWall", Vector3.new(width - 2, 5, 0.5), rotPos(-halfD + 0.6, 0, floorTop + 3), Color3.fromRGB(70, 50, 40))
+		-- tire stacks
+		for _, sx in ipairs({ -halfW + 1.5, halfW - 1.5 }) do
+			for stack = 0, 2 do
+				local tire = mk("TireStack", Vector3.new(1.2, 0.4, 1.2), rotPos(-halfD + 1.5, sx, floorTop + 0.2 + stack * 0.4), Color3.fromRGB(24, 26, 32), Enum.Material.Rubber)
+				tire.Shape = Enum.PartType.Cylinder
+			end
+		end
+		-- sign on front
+		local sign = mk("GarageSign", Vector3.new(10, 2, 0.5), rotPos(halfD + 0.6, 0, floorTop + height - 1), Color3.fromRGB(17, 22, 42))
+		local gui = Instance.new("SurfaceGui"); gui.Name = "SignGui"; gui.Face = Enum.NormalId.Front; gui.LightInfluence = 0; gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud; gui.PixelsPerStud = 50; gui.Parent = sign
+		local label = Instance.new("TextLabel"); label.Name = "LotLabel"; label.BackgroundTransparency = 1; label.Size = UDim2.fromScale(1,1); label.Text = "GARAGE - LOT"; label.Font = Enum.Font.LuckiestGuy; label.TextColor3 = Color3.fromRGB(255, 212, 59); label.TextScaled = true; label.Parent = gui
+		local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(12,16,30); st.Thickness = 2.5; st.Parent = label
+		print(string.format("[Racing Tycoon] Garage rebuilt: %s interior %.0fx%.0fx%.0f, door %.0fx%.0f, roofY %.1f, station top %.1f", template.Name, width, depth, height, doorW, doorH, floorTop + height + 0.5, floorTop + 7))
 	end
+	rebuildGarageTemplate(lotTemplateLeft, -1)
+	rebuildGarageTemplate(lotTemplateRight, 1)
+
 
 	-- one animation per batch, and the animation theme per upgrade kind
 	local IDLE1, IDLE2 = math.rad(8), math.rad(185)
