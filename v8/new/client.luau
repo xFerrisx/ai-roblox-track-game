@@ -169,17 +169,19 @@ end
 
 -- 1) cash top left + income and car chips
 local cash = Instance.new("Frame"); cash.Name = "TurboCash"; cash.Position = UDim2.new(0, 20, 0, 48); cash.Size = UDim2.new(0, 190, 0, 48)
-cash.BackgroundColor3 = P.panel; cash.BorderSizePixel = 0; cash.Parent = root
+cash.BackgroundColor3 = P.panel; cash.BorderSizePixel = 0; cash.ClipsDescendants = true; cash.Parent = root
 corner(cash, 0.3); stroke(cash, P.dark, 3); gradient(cash, P.panel)
-local coin = Instance.new("Frame"); coin.Position = UDim2.new(0, 10, 0, 10); coin.Size = UDim2.new(0, 46, 0, 46); coin.BackgroundColor3 = P.yellow; coin.BorderSizePixel = 0; coin.Parent = cash
+local coin = Instance.new("Frame"); coin.Position = UDim2.new(0, 8, 0, 6); coin.Size = UDim2.new(0, 36, 0, 36); coin.BackgroundColor3 = P.yellow; coin.BorderSizePixel = 0; coin.Parent = cash
 corner(coin, 0.5); stroke(coin, P.dark, 2.5)
-addText(coin, "$", UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0), P.panel, F_TITLE, 16, 34)
-local cashLabel = addText(cash, "0", UDim2.new(0, 64, 0, 7), UDim2.new(1, -74, 1, -14), P.yellow, F_TITLE, 16, 34, true)
+addText(coin, "$", UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0), P.panel, F_TITLE, 14, 24)
+local cashLabel = addText(cash, "0", UDim2.new(0, 48, 0, 0), UDim2.new(1, -56, 1, 0), P.yellow, F_TITLE, 8, 28, true)
+cashLabel.TextWrapped = false
+cashLabel.TextXAlignment = Enum.TextXAlignment.Center
 stroke(cashLabel, P.dark, 2.5)
-local incomeChip = Instance.new("Frame"); incomeChip.Position = UDim2.new(0, 20, 0, 100); incomeChip.Size = UDim2.new(0, 122, 0, 28); incomeChip.BackgroundColor3 = P.card; incomeChip.BorderSizePixel = 0; incomeChip.Parent = root
+local incomeChip = Instance.new("Frame"); incomeChip.Position = UDim2.new(0, 20, 0, 100); incomeChip.Size = UDim2.new(0, 95, 0, 28); incomeChip.BackgroundColor3 = P.card; incomeChip.BorderSizePixel = 0; incomeChip.Parent = root
 corner(incomeChip, 0.3); stroke(incomeChip, P.dark, 2.5)
 local incomeLabel = addText(incomeChip, "$0/sec", UDim2.new(0, 4, 0, 0), UDim2.new(1, -8, 1, 0), P.green, F_BODY, 9, 14)
-local activeChip = Instance.new("Frame"); activeChip.Position = UDim2.new(0, 148, 0, 100); activeChip.Size = UDim2.new(0, 122, 0, 28); activeChip.BackgroundColor3 = P.card; activeChip.BorderSizePixel = 0; activeChip.Parent = root
+local activeChip = Instance.new("Frame"); activeChip.Position = UDim2.new(0, 115, 0, 100); activeChip.Size = UDim2.new(0, 95, 0, 28); activeChip.BackgroundColor3 = P.card; activeChip.BorderSizePixel = 0; activeChip.Parent = root
 corner(activeChip, 0.3); stroke(activeChip, P.dark, 2.5)
 local activeLabel = addText(activeChip, "0", UDim2.new(0, 4, 0, 0), UDim2.new(1, -8, 1, 0), P.text, F_BODY, 9, 14)
 

@@ -18,7 +18,7 @@ Shared.STARTING_CASH = 1000
 Shared.SPIN_COST = 150
 Shared.CAR_PRICE_GROWTH = 1.08
 Shared.CAR_PRICE_CAP = 10000
-Shared.MAX_CARS = 20
+Shared.MAX_CARS = 10
 Shared.GARAGE_SLOT_BASE_COST = 5000
 Shared.GARAGE_SLOT_GROWTH = 1.12
 function Shared.slotPrice(bought)

@@ -862,17 +862,24 @@ local function applyGarageTheme(state)
 	if not interior then return end
 	local stage = Shared.garageThemeStage(state.lifeEarned or 0)
 	local lotColor = Shared.LOT_COLORS[((lot:GetAttribute("LotIndex") or 1) - 1) % #Shared.LOT_COLORS + 1] or Shared.LOT_COLORS[1]
-	local sign = interior:FindFirstChild("GarageSign", true)
-	if sign and sign:IsA("BasePart") then sign.Color = lotColor end
+	-- AccentColor-driven parts: trim, pillars, door frames, floor stripes, sign, station accents.
+	for _, d in ipairs(interior:GetDescendants()) do
+		if d:IsA("BasePart") then
+			local nm = d.Name
+			if nm:sub(1,4) == "Trim" or nm == "CornerPillar" or nm:sub(1,8) == "DoorFrame" or nm:sub(1,10) == "FloorStripe" or nm == "GarageSign" then
+				d.Color = lotColor
+			end
+		end
+	end
 	local station = interior:FindFirstChild("TurboUpgradeStation", true)
 	if station then
 		for _, d in ipairs(station:GetDescendants()) do
 			if d:IsA("TextLabel") and d.Text == "UPGRADE STATION" then
 				d.TextColor3 = lotColor:Lerp(Color3.fromRGB(255,255,255), (stage-1)*0.15)
+			elseif d:IsA("BasePart") and (d.Name == "StatusLight" or d.Name:find("Trim") or d.Name:find("Accent")) then
+				d.Color = lotColor
 			end
 		end
-		local light = station:FindFirstChild("StatusLight", true)
-		if light and light:IsA("BasePart") then light.Color = lotColor end
 	end
 	lot:SetAttribute("ThemeStage", stage)
 end
@@ -987,7 +994,11 @@ tryClaim = function(player, lot)
 	local side = lot:GetAttribute("SideSign") or 1; local template = (side < 0) and lotTemplateLeft or lotTemplateRight
 	local interior = template:Clone(); interior.Name = "Interior"; translateModel(interior, lot:GetAttribute("CenterX") or 0, lot:GetAttribute("CenterZ") or 0); interior.Parent = lot
 	if attachLotStation then attachLotStation(state, lot, interior) end
-	state.lot = lot; state.lotIndex = index; state.lotClaim = index; state.playerHasLot = true; state.garageCheckpointIndex = trackIndexForPoint(lot:GetAttribute("MergeX") or 0, lot:GetAttribute("MergeZ") or 0); state.garageCheckpointS = trackCumulative[state.garageCheckpointIndex]; setLotLabel(lot, "GARAGE  -  LOT " .. tostring(index)); applyGarageTheme(state)
+	state.lot = lot; state.lotIndex = index; state.lotClaim = index; state.playerHasLot = true
+	local interior = lot:FindFirstChild("Interior")
+	local exitPoint = interior and interior:FindFirstChild("TrackExitPoint", true)
+	if exitPoint then lot:SetAttribute("MergeX", exitPoint.Position.X); lot:SetAttribute("MergeZ", exitPoint.Position.Z) end
+	state.garageCheckpointIndex = trackIndexForPoint(lot:GetAttribute("MergeX") or 0, lot:GetAttribute("MergeZ") or 0); state.garageCheckpointS = trackCumulative[state.garageCheckpointIndex]; setLotLabel(lot, "GARAGE  -  LOT " .. tostring(index)); applyGarageTheme(state)
 	local data = state.pendingData or newDefaultData()
 	local oldTutorial = state.tutorialStep
 	applyDataToState(state, data)
@@ -1815,31 +1826,50 @@ do
 		print(string.format("[Racing Tycoon] Turbo Upgrade Station built into %s (pad at %.1f, %.1f, %.1f; open dir %.1f, %.1f)", template.Name, center.X, center.Y, center.Z, openDir.X, openDir.Z))
 	end
 
-	buildStationInTemplate(lotTemplateLeft, -1)
-	buildStationInTemplate(lotTemplateRight, 1)
-
-	-- Full garage rebuild (Phase 5b): replace old geometry with a clean shell.
+	-- Full garage rebuild (Phase 5c): read the lot pad, fill ~80% of it, dark charcoal walls.
 	local function rebuildGarageTemplate(template, sideSign)
 		if not template then return end
 		local tPad = template:FindFirstChild("UpgradePad", true)
 		local tFloor = template:FindFirstChild("GarageFloor", true)
-		if not tPad or not tFloor then return end
-		local center = tPad.Position
-		local floorTop = tFloor.Position.Y + tFloor.Size.Y / 2
 		local exitPoint = template:FindFirstChild("TrackExitPoint", true)
-		local openDir
-		if exitPoint then
-			local d = Vector3.new(exitPoint.Position.X - center.X, 0, exitPoint.Position.Z - center.Z)
-			if d.Magnitude > 0.1 then openDir = d.Unit end
+		if not tPad or not tFloor then return end
+
+		-- read a representative lot pad for its actual size
+		local lotPad = nil
+		if lots then
+			for _, lot in ipairs(lots) do
+				if (lot:GetAttribute("SideSign") or 1) == (sideSign or 1) then
+					for _, d in ipairs(lot:GetDescendants()) do
+						if d:IsA("BasePart") and d.Name == "Pad" then lotPad = d; break end
+					end
+					if lotPad then break end
+				end
+			end
 		end
-		if not openDir then openDir = Vector3.new(sideSign or 1, 0, 0) end
+		local padSize = lotPad and lotPad.Size or Vector3.new(92, 0.4, 60)
+
+		local openDir = Vector3.new(sideSign or 1, 0, 0)
 		local side = Vector3.new(-openDir.Z, 0, openDir.X)
 		local yaw = math.atan2(openDir.X, openDir.Z)
-		local width = math.max(20, tFloor.Size.X)
-		local depth = math.max(24, tFloor.Size.Z)
+		local width = padSize.X * 0.8
+		local depth = padSize.Z * 0.8
 		local height = 16
 		local halfW = width / 2
 		local halfD = depth / 2
+		local floorTop = tFloor.Position.Y + tFloor.Size.Y / 2
+		-- offset toward the back so the track-side driveway stays clear
+		local center = openDir * 6
+
+		-- move the upgrade pad to a back-left spot inside the new footprint
+		local padPos = center + openDir * (-halfD + 8) + side * (-halfW + 8) + Vector3.new(0, floorTop + tPad.Size.Y / 2, 0)
+		tPad.CFrame = CFrame.new(padPos) * CFrame.Angles(0, yaw, 0)
+
+		-- move the track exit point to just outside the new door
+		if exitPoint then
+			local exitPos = center + openDir * (halfD + 6) + Vector3.new(0, exitPoint.Position.Y, 0)
+			exitPoint.CFrame = CFrame.new(exitPos) * CFrame.Angles(0, yaw, 0)
+		end
+
 		local station = template:FindFirstChild("TurboUpgradeStation", true)
 		-- delete old geometry (keep floor, pad, active cars, exit point, station)
 		for _, d in ipairs(template:GetDescendants()) do
@@ -1853,6 +1883,7 @@ do
 				end
 			end
 		end
+
 		local function mk(name, size, pos, color, material, transparency)
 			local p = Instance.new("Part")
 			p.Name = name; p.Anchored = true; p.Size = size; p.CFrame = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
@@ -1866,13 +1897,14 @@ do
 		local function rotPos(openAlong, sideAlong, y)
 			return center + openDir * openAlong + side * sideAlong + Vector3.new(0, y, 0)
 		end
-		local wallColor = Color3.fromRGB(230, 230, 235)
+
+		local wallColor = Color3.fromRGB(45, 48, 55)
 		local trimColor = Color3.fromRGB(229, 32, 43)
 		local glassColor = Color3.fromRGB(180, 210, 240)
 		-- corner pillars
 		for _, sx in ipairs({ -halfW, halfW }) do
 			for _, sz in ipairs({ -halfD, halfD }) do
-				mk("CornerPillar", Vector3.new(1.2, height, 1.2), rotPos(sz, sx, floorTop + height/2), Color3.fromRGB(60, 60, 65))
+				mk("CornerPillar", Vector3.new(1.2, height, 1.2), rotPos(sz, sx, floorTop + height/2), trimColor)
 			end
 		end
 		-- back wall
@@ -1887,9 +1919,13 @@ do
 		mk("FrontWallLeft", Vector3.new(sideSeg, height, 1), rotPos(halfD, -halfW + sideSeg/2, floorTop + height/2), wallColor)
 		mk("FrontWallRight", Vector3.new(sideSeg, height, 1), rotPos(halfD, halfW - sideSeg/2, floorTop + height/2), wallColor)
 		mk("FrontLintel", Vector3.new(doorW, height - doorH, 1), rotPos(halfD, 0, floorTop + doorH + (height - doorH)/2), wallColor)
+		-- door frames (accent)
+		mk("DoorFrameLeft", Vector3.new(0.4, doorH, 0.4), rotPos(halfD, -doorW/2 - 0.2, floorTop + doorH/2), trimColor)
+		mk("DoorFrameRight", Vector3.new(0.4, doorH, 0.4), rotPos(halfD, doorW/2 + 0.2, floorTop + doorH/2), trimColor)
+		mk("DoorFrameTop", Vector3.new(doorW + 0.8, 0.4, 0.4), rotPos(halfD, 0, floorTop + doorH + 0.2), trimColor)
 		-- roof
 		mk("Roof", Vector3.new(width + 2, 1, depth + 2), rotPos(0, 0, floorTop + height + 0.5), Color3.fromRGB(40, 40, 45))
-		-- red trim along roof edges
+		-- trim along roof edges
 		mk("TrimFront", Vector3.new(width + 2.2, 0.4, 0.4), rotPos(halfD + 0.1, 0, floorTop + height + 0.2), trimColor)
 		mk("TrimBack", Vector3.new(width + 2.2, 0.4, 0.4), rotPos(-halfD - 0.1, 0, floorTop + height + 0.2), trimColor)
 		mk("TrimLeft", Vector3.new(0.4, 0.4, depth + 2.2), rotPos(0, -halfW - 0.1, floorTop + height + 0.2), trimColor)
@@ -1905,8 +1941,8 @@ do
 			local lightPart = mk("CeilingLight", Vector3.new(2, 0.3, 2), rotPos(wz, 0, floorTop + height - 0.2), Color3.fromRGB(255, 245, 210), Enum.Material.Neon)
 			local pl = Instance.new("PointLight"); pl.Range = 18; pl.Brightness = 0.9; pl.Color = Color3.fromRGB(255, 240, 200); pl.Parent = lightPart
 		end
-		-- tool wall on back wall
-		mk("ToolWall", Vector3.new(width - 2, 5, 0.5), rotPos(-halfD + 0.6, 0, floorTop + 3), Color3.fromRGB(70, 50, 40))
+		-- tool wall on back-right
+		mk("ToolWall", Vector3.new(width/4, 5, 0.5), rotPos(-halfD + 0.6, halfW - 6, floorTop + 3), Color3.fromRGB(70, 50, 40))
 		-- tire stacks
 		for _, sx in ipairs({ -halfW + 1.5, halfW - 1.5 }) do
 			for stack = 0, 2 do
@@ -1914,15 +1950,25 @@ do
 				tire.Shape = Enum.PartType.Cylinder
 			end
 		end
+		-- floor stripes
+		for i = 1, 3 do
+			mk("FloorStripe", Vector3.new(width - 4, 0.05, 0.6), rotPos(-halfD + 4 + i * 4, 0, floorTop + 0.03), trimColor)
+		end
+		-- driveway slab on the track side
+		mk("Driveway", Vector3.new(12, 0.2, width * 0.6), rotPos(halfD + 6, 0, floorTop - 0.1), Color3.fromRGB(90, 95, 105))
 		-- sign on front
 		local sign = mk("GarageSign", Vector3.new(10, 2, 0.5), rotPos(halfD + 0.6, 0, floorTop + height - 1), Color3.fromRGB(17, 22, 42))
 		local gui = Instance.new("SurfaceGui"); gui.Name = "SignGui"; gui.Face = Enum.NormalId.Front; gui.LightInfluence = 0; gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud; gui.PixelsPerStud = 50; gui.Parent = sign
 		local label = Instance.new("TextLabel"); label.Name = "LotLabel"; label.BackgroundTransparency = 1; label.Size = UDim2.fromScale(1,1); label.Text = "GARAGE - LOT"; label.Font = Enum.Font.LuckiestGuy; label.TextColor3 = Color3.fromRGB(255, 212, 59); label.TextScaled = true; label.Parent = gui
 		local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(12,16,30); st.Thickness = 2.5; st.Parent = label
-		print(string.format("[Racing Tycoon] Garage rebuilt: %s interior %.0fx%.0fx%.0f, door %.0fx%.0f, roofY %.1f, station top %.1f", template.Name, width, depth, height, doorW, doorH, floorTop + height + 0.5, floorTop + 7))
+		print(string.format("[Racing Tycoon] Garage rebuilt: %s interior %.0fx%.0fx%.0f, door %.0fx%.0f, roofY %.1f, station top %.1f, pad %.0fx%.0f", template.Name, width, depth, height, doorW, doorH, floorTop + height + 0.5, floorTop + 7, padSize.X, padSize.Z))
 	end
 	rebuildGarageTemplate(lotTemplateLeft, -1)
 	rebuildGarageTemplate(lotTemplateRight, 1)
+
+	buildStationInTemplate(lotTemplateLeft, -1)
+	buildStationInTemplate(lotTemplateRight, 1)
+
 
 
 	-- one animation per batch, and the animation theme per upgrade kind

@@ -820,17 +820,24 @@ local function applyGarageTheme(state)
 	if not interior then return end
 	local stage = Shared.garageThemeStage(state.lifeEarned or 0)
 	local lotColor = Shared.LOT_COLORS[((lot:GetAttribute("LotIndex") or 1) - 1) % #Shared.LOT_COLORS + 1] or Shared.LOT_COLORS[1]
-	local sign = interior:FindFirstChild("GarageSign", true)
-	if sign and sign:IsA("BasePart") then sign.Color = lotColor end
+	-- AccentColor-driven parts: trim, pillars, door frames, floor stripes, sign, station accents.
+	for _, d in ipairs(interior:GetDescendants()) do
+		if d:IsA("BasePart") then
+			local nm = d.Name
+			if nm:sub(1,4) == "Trim" or nm == "CornerPillar" or nm:sub(1,8) == "DoorFrame" or nm:sub(1,10) == "FloorStripe" or nm == "GarageSign" then
+				d.Color = lotColor
+			end
+		end
+	end
 	local station = interior:FindFirstChild("TurboUpgradeStation", true)
 	if station then
 		for _, d in ipairs(station:GetDescendants()) do
 			if d:IsA("TextLabel") and d.Text == "UPGRADE STATION" then
 				d.TextColor3 = lotColor:Lerp(Color3.fromRGB(255,255,255), (stage-1)*0.15)
+			elseif d:IsA("BasePart") and (d.Name == "StatusLight" or d.Name:find("Trim") or d.Name:find("Accent")) then
+				d.Color = lotColor
 			end
 		end
-		local light = station:FindFirstChild("StatusLight", true)
-		if light and light:IsA("BasePart") then light.Color = lotColor end
 	end
 	lot:SetAttribute("ThemeStage", stage)
 end
@@ -944,7 +951,11 @@ tryClaim = function(player, lot)
 	local kiosk = lot:FindFirstChild("ClaimKiosk"); if kiosk then kiosk:Destroy() end
 	local side = lot:GetAttribute("SideSign") or 1; local template = (side < 0) and lotTemplateLeft or lotTemplateRight
 	local interior = template:Clone(); interior.Name = "Interior"; translateModel(interior, lot:GetAttribute("CenterX") or 0, lot:GetAttribute("CenterZ") or 0); interior.Parent = lot
-	state.lot = lot; state.lotIndex = index; state.lotClaim = index; state.playerHasLot = true; state.garageCheckpointIndex = trackIndexForPoint(lot:GetAttribute("MergeX") or 0, lot:GetAttribute("MergeZ") or 0); state.garageCheckpointS = trackCumulative[state.garageCheckpointIndex]; setLotLabel(lot, "GARAGE  -  LOT " .. tostring(index)); applyGarageTheme(state)
+	state.lot = lot; state.lotIndex = index; state.lotClaim = index; state.playerHasLot = true
+	local interior = lot:FindFirstChild("Interior")
+	local exitPoint = interior and interior:FindFirstChild("TrackExitPoint", true)
+	if exitPoint then lot:SetAttribute("MergeX", exitPoint.Position.X); lot:SetAttribute("MergeZ", exitPoint.Position.Z) end
+	state.garageCheckpointIndex = trackIndexForPoint(lot:GetAttribute("MergeX") or 0, lot:GetAttribute("MergeZ") or 0); state.garageCheckpointS = trackCumulative[state.garageCheckpointIndex]; setLotLabel(lot, "GARAGE  -  LOT " .. tostring(index)); applyGarageTheme(state)
 	local data = state.pendingData or newDefaultData()
 	local oldTutorial = state.tutorialStep
 	applyDataToState(state, data)
