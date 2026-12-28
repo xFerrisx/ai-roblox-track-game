@@ -80,7 +80,7 @@ local tryClaim
 local function playerStoreKey(player) return "Player_" .. tostring(player.UserId) end
 local function todayNumber() return math.floor(os.time() / 86400) end
 local function newDefaultData()
-	return { version = Shared.VERSION, cash = Shared.STARTING_CASH, cars = { { id = "c1", tier = 1, level = 1, speed = Shared.TIERS[1].speed, income = Shared.TIERS[1].income, laps = 0, totalEarned = 0, upgradeSpent = 0 } }, lotClaim = 0, pityEpic = 0, pityLegendary = 0, lastLogout = 0, nextCarId = 2, buys = 0, rebirths = 0, lastDailyDay = 0, dailyStreak = 0, questDay = todayNumber(), questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 0, passes = { cash2x = false, slots = false, auto = false, vip = false }, receipts = {}, boostEnd = 0, garageSlots = 0, secretGuaranteed = false, lifeEarned = 0, secretSoundVolume = 1 }
+	return { version = Shared.VERSION, cash = Shared.STARTING_CASH, cars = { { id = "c1", tier = 1, level = 1, speed = Shared.TIERS[1].speed, income = Shared.TIERS[1].income, laps = 0, totalEarned = 0, upgradeSpent = 0 } }, lotClaim = 0, pityEpic = 0, pityLegendary = 0, lastLogout = 0, nextCarId = 2, buys = 0, rebirths = 0, lastDailyDay = 0, dailyStreak = 0, questDay = todayNumber(), questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 0, passes = { cash2x = false, slots = false, auto = false, vip = false }, receipts = {}, boostEnd = 0, garageSlots = 0, secretGuaranteed = false, lifeEarned = 0, sfxVolume = 1 }
 end
 local function normalizeData(raw)
 	if type(raw) ~= "table" then return nil end
@@ -111,7 +111,7 @@ local function normalizeData(raw)
 		garageSlots = nonNeg(raw.garageSlots, 0),
 		secretGuaranteed = (raw.secretGuaranteed == true),
 		lifeEarned = Shared.round2(Shared.safeNumber(raw.lifeEarned, 0, 0, Shared.MAX_CASH)),
-		secretSoundVolume = math.clamp(Shared.safeNumber(raw.secretSoundVolume, 1, 0, 1), 0, 1),
+		sfxVolume = math.clamp(Shared.safeNumber(raw.sfxVolume, (type(raw.secretSoundVolume) == "number" and raw.secretSoundVolume) or 1, 0, 1), 0, 1),
 	}
 	if type(raw.questProgress) == "table" then
 		for _, key in ipairs({ "laps", "buys", "earn" }) do data.questProgress[key] = nonNeg(raw.questProgress[key], 0) end
@@ -281,7 +281,7 @@ local function serializeState(state)
 			garageSlots = state.garageSlots or (type(source) == "table" and source.garageSlots) or 0,
 			secretGuaranteed = state.secretGuaranteed == true,
 			lifeEarned = Shared.round2(Shared.safeNumber(state.lifeEarned or 0, 0, 0, Shared.MAX_CASH)),
-			secretSoundVolume = math.clamp(Shared.safeNumber(state.secretSoundVolume, 1, 0, 1), 0, 1),
+			sfxVolume = math.clamp(Shared.safeNumber(state.sfxVolume, (type(state.secretSoundVolume) == "number" and state.secretSoundVolume) or 1, 0, 1), 0, 1),
 			lastLogout = os.time(),
 			nextCarId = state.nextCarId or (type(source) == "table" and source.nextCarId) or 2,
 		}
@@ -505,7 +505,7 @@ local function makeSnapshot(state, notice, reward)
 	return {
 		claimed = state.inLot, playerHasLot = state.playerHasLot == true, hasGarage = hasValidGarage(state), cash = Shared.round2(state.cash), incomePerSec = state.incomePerSec or 0, activeCarCount = state.activeCarCount or 0, ownedCarCount = #state.cars, lotIndex = state.lotIndex or 0, notice = notice, reward = reward, cars = snapshotCars(state), padBusy = state.padBusy and state.padBusy.id or nil, spinSequence = state.spinSequence or 0, lastSpin = state.lastSpin, pityEpic = state.pityEpic or 0, pityLegendary = state.pityLegendary or 0, spinCost = Shared.carPrice(state.buys or 0),
 		buys = state.buys or 0, maxCars = maxCarsFor(state), garageSlots = state.garageSlots or 0, slotCost = Shared.slotPrice(state.garageSlots or 0), rebirths = rebirths, rebirthMultiplier = Shared.incomeMultiplier(rebirths), incomeMultiplier = incomeMultOf(state), rebirthCost = Shared.rebirthCost(rebirths), canRebirth = state.inLot == true and canRebirthNow(state) or false,
-		passes = { cash2x = hasPass(state, "cash2x"), slots = hasPass(state, "slots"), auto = hasPass(state, "auto"), vip = hasPass(state, "vip") }, boostSeconds = boostSecondsLeft(state), shop = shopSnapshot(state), paidRandomRestricted = state.paidRandomRestricted == true, secretSoundVolume = math.clamp(Shared.safeNumber(state.secretSoundVolume, 1, 0, 1), 0, 1),
+		passes = { cash2x = hasPass(state, "cash2x"), slots = hasPass(state, "slots"), auto = hasPass(state, "auto"), vip = hasPass(state, "vip") }, boostSeconds = boostSecondsLeft(state), shop = shopSnapshot(state), paidRandomRestricted = state.paidRandomRestricted == true, sfxVolume = math.clamp(Shared.safeNumber(state.sfxVolume, 1, 0, 1), 0, 1),
 		dailyStreak = state.dailyStreak or 0, dailyAvailable = canClaimDaily, dailyReward = dailyReward, quests = questSnapshot(state), leaderboard = buildLeaderboard(), collection = collectionSnapshot(state),
 		tutorialStep = state.tutorialStep or 99, tutorialText = Shared.tutorialText(state.tutorialStep or 99), offlineReward = state.offlineReward, storage = state.storage or "session",
 	}
@@ -875,7 +875,7 @@ local function applyDataToState(state, data)
 	state.garageSlots = data.garageSlots or 0
 	state.secretGuaranteed = (data.secretGuaranteed == true)
 	state.lifeEarned = Shared.round2(Shared.safeNumber(data.lifeEarned, 0, 0, Shared.MAX_CASH))
-	state.secretSoundVolume = math.clamp(Shared.safeNumber(data.secretSoundVolume, 1, 0, 1), 0, 1)
+	state.sfxVolume = math.clamp(Shared.safeNumber(data.sfxVolume, (type(data.secretSoundVolume) == "number" and data.secretSoundVolume) or 1, 0, 1), 0, 1)
 	state.incomeMult = incomeMultOf(state)
 	state.dailyStreak = data.dailyStreak or 0; state.lastDailyDay = data.lastDailyDay or 0
 	state.questDay = data.questDay or 0
@@ -900,7 +900,7 @@ end
 
 local function startPlayer(player)
 	if states[player] then return end
-	local state = { player = player, inLot = false, claiming = false, removing = false, lot = nil, lotIndex = 0, cars = {}, cash = Shared.STARTING_CASH, nextCarId = 2, pityEpic = 0, pityLegendary = 0, storage = "session", notice = "Walk into a free lot and hold E to claim it!", activeCarCount = 0, incomePerSec = 0, padBusy = nil, lapsTotal = 0, totalEarned = 0, lastSpin = nil, spinSequence = 0, lotClaim = 0, offlineReward = nil, playerHasLot = false, garageCheckpointIndex = 1, garageCheckpointS = 0, buys = 0, rebirths = 0, incomeMult = 1, dailyStreak = 0, lastDailyDay = 0, questDay = 0, questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 99, passes = { cash2x = false, slots = false, auto = false, vip = false }, receipts = {}, savedReceipts = {}, boostEnd = 0, paidRandomRestricted = true, autoClock = 0, policyClock = 0, garageSlots = 0, secretGuaranteed = false, lifeEarned = 0, secretSoundVolume = 1 }
+	local state = { player = player, inLot = false, claiming = false, removing = false, lot = nil, lotIndex = 0, cars = {}, cash = Shared.STARTING_CASH, nextCarId = 2, pityEpic = 0, pityLegendary = 0, storage = "session", notice = "Walk into a free lot and hold E to claim it!", activeCarCount = 0, incomePerSec = 0, padBusy = nil, lapsTotal = 0, totalEarned = 0, lastSpin = nil, spinSequence = 0, lotClaim = 0, offlineReward = nil, playerHasLot = false, garageCheckpointIndex = 1, garageCheckpointS = 0, buys = 0, rebirths = 0, incomeMult = 1, dailyStreak = 0, lastDailyDay = 0, questDay = 0, questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 99, passes = { cash2x = false, slots = false, auto = false, vip = false }, receipts = {}, savedReceipts = {}, boostEnd = 0, paidRandomRestricted = true, autoClock = 0, policyClock = 0, garageSlots = 0, secretGuaranteed = false, lifeEarned = 0, sfxVolume = 1 }
 	local data, mode = loadData(player)
 	if not data then data = newDefaultData(); mode = "load-failed"; state.notice = "Save could not load. Progress will not be saved." end
 	state.storage = mode; state.pendingData = data
@@ -1064,12 +1064,12 @@ actionRemote.OnServerEvent:Connect(function(player, action, id, count)
 		print(string.format("[Racing Tycoon] %s rebirthed to %d (multiplier %.2f, cost %s)", player.Name, state.rebirths, state.incomeMult, Shared.money(cost)))
 		return
 	end
-	if action == "set_secret_sound" then
+	if action == "set_sfx_volume" or action == "set_secret_sound" then
 		local vol = tonumber(id)
 		if vol == nil then vol = tonumber(count) end
 		if vol == nil then rejectRequest(state, "Invalid volume."); return end
 		if vol > 1 then vol = vol / 100 end
-		state.secretSoundVolume = math.clamp(vol, 0, 1)
+		state.sfxVolume = math.clamp(vol, 0, 1)
 		publishState(state, state.notice)
 		return
 	end

@@ -25,8 +25,8 @@ local lastSpinSequence, stateReceived, spinPending, revealActive = 0, false, fal
 local dailyShownOnce = false
 local buyQty = 1
 local lastNotice = ""
-local settings = { sound = true, music = true, quality = "HIGH", secretSoundVolume = 1 }
-local activeSecretSounds = {}
+local settings = { sound = true, music = true, quality = "HIGH", sfxVolume = 1 }
+local activeSfxSounds = {}
 local P_DARK = Color3.fromRGB(12, 16, 30)
 local openTab, refreshTab, openPanel, closePanel
 
@@ -84,12 +84,10 @@ local function playSound(name, volume, pitch)
 	if not settings.sound then return end
 	local id = SOUND_IDS[name]; if not id then return end
 	local baseVol = volume or 0.4
-	local isSecret = (type(name) == "string" and name:sub(1, 6) == "secret")
-	local vol = baseVol
-	if isSecret then vol = baseVol * (settings.secretSoundVolume or 1) end
+	local vol = baseVol * (settings.sfxVolume or 1)
 	local s = Instance.new("Sound"); s.SoundId = id; s.Volume = vol
 	if pitch then s.PlaybackSpeed = pitch end
-	if isSecret then s:SetAttribute("SecretBaseVolume", baseVol); table.insert(activeSecretSounds, s) end
+	s:SetAttribute("SfxBaseVolume", baseVol); table.insert(activeSfxSounds, s)
 	s.Parent = SoundService
 	pcall(function() SoundService:PlayLocalSound(s) end)
 	Debris:AddItem(s, 3)
@@ -699,25 +697,25 @@ local function buildSettings()
 	refreshMusic()
 	musicBtn.Activated:Connect(function() settings.music = not settings.music; refreshMusic() end)
 	-- secret sound volume slider
-	local secretRow = row("SECRET SOUND", "SECRET SOUND")
+	local secretRow = row("SFX VOLUME", "SFX VOLUME")
 	local secretTrack = Instance.new("Frame"); secretTrack.Name = "TurboSecretTrack"; secretTrack.AnchorPoint = Vector2.new(1, 0.5); secretTrack.Position = UDim2.new(1, -10, 0.5, 0); secretTrack.Size = UDim2.new(0, 150, 0, 8); secretTrack.BackgroundColor3 = P.dark; secretTrack.BorderSizePixel = 0; secretTrack.Parent = secretRow; corner(secretTrack, 1)
-	local secretFill = Instance.new("Frame"); secretFill.Name = "Fill"; secretFill.Size = UDim2.new(settings.secretSoundVolume, 0, 1, 0); secretFill.BackgroundColor3 = P.green; secretFill.BorderSizePixel = 0; secretFill.Parent = secretTrack; corner(secretFill, 1)
-	local secretKnob = Instance.new("TextButton"); secretKnob.Name = "Knob"; secretKnob.AnchorPoint = Vector2.new(0.5, 0.5); secretKnob.Position = UDim2.new(settings.secretSoundVolume, 0, 0.5, 0); secretKnob.Size = UDim2.new(0, 18, 0, 18); secretKnob.BackgroundColor3 = P.yellow; secretKnob.Text = ""; secretKnob.Parent = secretTrack; corner(secretKnob, 1)
-	local secretPct = addText(secretRow, string.format("%d%%", math.floor((settings.secretSoundVolume or 1) * 100 + 0.5)), UDim2.new(1, -175, 0, 0), UDim2.new(0, 60, 1, 0), P.text, F_BODY, 10, 14, true); secretPct.TextXAlignment = Enum.TextXAlignment.Right
+	local secretFill = Instance.new("Frame"); secretFill.Name = "Fill"; secretFill.Size = UDim2.new(settings.sfxVolume, 0, 1, 0); secretFill.BackgroundColor3 = P.green; secretFill.BorderSizePixel = 0; secretFill.Parent = secretTrack; corner(secretFill, 1)
+	local secretKnob = Instance.new("TextButton"); secretKnob.Name = "Knob"; secretKnob.AnchorPoint = Vector2.new(0.5, 0.5); secretKnob.Position = UDim2.new(settings.sfxVolume, 0, 0.5, 0); secretKnob.Size = UDim2.new(0, 18, 0, 18); secretKnob.BackgroundColor3 = P.yellow; secretKnob.Text = ""; secretKnob.Parent = secretTrack; corner(secretKnob, 1)
+	local secretPct = addText(secretRow, string.format("%d%%", math.floor((settings.sfxVolume or 1) * 100 + 0.5)), UDim2.new(1, -175, 0, 0), UDim2.new(0, 60, 1, 0), P.text, F_BODY, 10, 14, true); secretPct.TextXAlignment = Enum.TextXAlignment.Right
 	local draggingSecret = false
 	local function updateSecretVolume(rel)
 		rel = math.clamp(rel, 0, 1)
-		settings.secretSoundVolume = rel
+		settings.sfxVolume = rel
 		secretFill.Size = UDim2.new(rel, 0, 1, 0)
 		secretKnob.Position = UDim2.new(rel, 0, 0.5, 0)
 		secretPct.Text = string.format("%d%%", math.floor(rel * 100 + 0.5))
-		for _, s in ipairs(activeSecretSounds) do
+		for _, s in ipairs(activeSfxSounds) do
 			if s and s.Parent then
-				local base = s:GetAttribute("SecretBaseVolume") or 0.4
+				local base = s:GetAttribute("SfxBaseVolume") or 0.4
 				s.Volume = base * rel
 			end
 		end
-		actionRemote:FireServer("set_secret_sound", tostring(math.floor(rel * 100 + 0.5)))
+		actionRemote:FireServer("set_sfx_volume", tostring(math.floor(rel * 100 + 0.5)))
 	end
 	local function secretFromInput(input)
 		local trackPos = secretTrack.AbsolutePosition.X
@@ -984,7 +982,7 @@ local function applyState(snapshot)
 	current.passes = snapshot.passes or { cash2x = false, slots = false, auto = false, vip = false }
 	current.shop = snapshot.shop or { items = {}, oddsText = "", paidRandomRestricted = false }
 	current.boostSeconds = tonumber(snapshot.boostSeconds) or 0
-	settings.secretSoundVolume = math.clamp(tonumber(snapshot.secretSoundVolume) or settings.secretSoundVolume or 1, 0, 1)
+	settings.sfxVolume = math.clamp(tonumber(snapshot.sfxVolume) or settings.sfxVolume or 1, 0, 1)
 	local incomingSequence = tonumber(snapshot.spinSequence) or 0
 	if not stateReceived then stateReceived = true; if incomingSequence > lastSpinSequence then lastSpinSequence = incomingSequence end end
 	if current.dailyAvailable and not dailyShownOnce and openTab == nil then
