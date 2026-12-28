@@ -3,7 +3,7 @@
 
 local Shared = {}
 
-Shared.VERSION = 6
+Shared.VERSION = 7
 Shared.AUTOSAVE_INTERVAL = 60
 Shared.SAVE_RETRIES = 3
 Shared.LOCK_TTL = 180
@@ -346,6 +346,14 @@ function Shared.garageThemeStage(lifeEarned)
 	if v >= 10000 then return 3 end
 	if v >= 1000 then return 2 end
 	return 1
+end
+
+-- Secret car display names (Phase 4g)
+function Shared.secretCarName(secretType)
+	if secretType == "tung" then return "Tung Tung Sahur" end
+	if secretType == "67" then return "67" end
+	if secretType == "aura" then return "Aura" end
+	return nil
 end
 
 return Shared

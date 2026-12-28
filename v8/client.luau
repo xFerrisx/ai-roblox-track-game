@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
 local Debris = game:GetService("Debris")
+local UserInputService = game:GetService("UserInputService")
 local Shared = require(ReplicatedStorage:WaitForChild("RacingTycoonShared"))
 local screen = script.Parent
 if screen then screen.Enabled = false end
@@ -24,7 +25,8 @@ local lastSpinSequence, stateReceived, spinPending, revealActive = 0, false, fal
 local dailyShownOnce = false
 local buyQty = 1
 local lastNotice = ""
-local settings = { sound = true, music = true, quality = "HIGH" }
+local settings = { sound = true, music = true, quality = "HIGH", secretSoundVolume = 1 }
+local activeSecretSounds = {}
 local P_DARK = Color3.fromRGB(12, 16, 30)
 local openTab, refreshTab, openPanel, closePanel
 
@@ -81,8 +83,13 @@ local SOUND_IDS = {
 local function playSound(name, volume, pitch)
 	if not settings.sound then return end
 	local id = SOUND_IDS[name]; if not id then return end
-	local s = Instance.new("Sound"); s.SoundId = id; s.Volume = volume or 0.4
+	local baseVol = volume or 0.4
+	local isSecret = (type(name) == "string" and name:sub(1, 6) == "secret")
+	local vol = baseVol
+	if isSecret then vol = baseVol * (settings.secretSoundVolume or 1) end
+	local s = Instance.new("Sound"); s.SoundId = id; s.Volume = vol
 	if pitch then s.PlaybackSpeed = pitch end
+	if isSecret then s:SetAttribute("SecretBaseVolume", baseVol); table.insert(activeSecretSounds, s) end
 	s.Parent = SoundService
 	pcall(function() SoundService:PlayLocalSound(s) end)
 	Debris:AddItem(s, 3)
@@ -691,6 +698,55 @@ local function buildSettings()
 	end
 	refreshMusic()
 	musicBtn.Activated:Connect(function() settings.music = not settings.music; refreshMusic() end)
+	-- secret sound volume slider
+	local secretRow = row("SECRET SOUND", "SECRET SOUND")
+	local secretTrack = Instance.new("Frame"); secretTrack.Name = "TurboSecretTrack"; secretTrack.AnchorPoint = Vector2.new(1, 0.5); secretTrack.Position = UDim2.new(1, -10, 0.5, 0); secretTrack.Size = UDim2.new(0, 150, 0, 8); secretTrack.BackgroundColor3 = P.dark; secretTrack.BorderSizePixel = 0; secretTrack.Parent = secretRow; corner(secretTrack, 1)
+	local secretFill = Instance.new("Frame"); secretFill.Name = "Fill"; secretFill.Size = UDim2.new(settings.secretSoundVolume, 0, 1, 0); secretFill.BackgroundColor3 = P.green; secretFill.BorderSizePixel = 0; secretFill.Parent = secretTrack; corner(secretFill, 1)
+	local secretKnob = Instance.new("TextButton"); secretKnob.Name = "Knob"; secretKnob.AnchorPoint = Vector2.new(0.5, 0.5); secretKnob.Position = UDim2.new(settings.secretSoundVolume, 0, 0.5, 0); secretKnob.Size = UDim2.new(0, 18, 0, 18); secretKnob.BackgroundColor3 = P.yellow; secretKnob.Text = ""; secretKnob.Parent = secretTrack; corner(secretKnob, 1)
+	local secretPct = addText(secretRow, string.format("%d%%", math.floor((settings.secretSoundVolume or 1) * 100 + 0.5)), UDim2.new(1, -175, 0, 0), UDim2.new(0, 60, 1, 0), P.text, F_BODY, 10, 14, true); secretPct.TextXAlignment = Enum.TextXAlignment.Right
+	local draggingSecret = false
+	local function updateSecretVolume(rel)
+		rel = math.clamp(rel, 0, 1)
+		settings.secretSoundVolume = rel
+		secretFill.Size = UDim2.new(rel, 0, 1, 0)
+		secretKnob.Position = UDim2.new(rel, 0, 0.5, 0)
+		secretPct.Text = string.format("%d%%", math.floor(rel * 100 + 0.5))
+		for _, s in ipairs(activeSecretSounds) do
+			if s and s.Parent then
+				local base = s:GetAttribute("SecretBaseVolume") or 0.4
+				s.Volume = base * rel
+			end
+		end
+		actionRemote:FireServer("set_secret_sound", tostring(math.floor(rel * 100 + 0.5)))
+	end
+	local function secretFromInput(input)
+		local trackPos = secretTrack.AbsolutePosition.X
+		local trackWidth = secretTrack.AbsoluteSize.X
+		if trackWidth <= 0 then return end
+		updateSecretVolume((input.Position.X - trackPos) / trackWidth)
+	end
+	secretTrack.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			draggingSecret = true
+			secretFromInput(input)
+		end
+	end)
+	secretKnob.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			draggingSecret = true
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if draggingSecret and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			secretFromInput(input)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			draggingSecret = false
+		end
+	end)
+
 	local qualityRow = row("QUALITY", "QUALITY")
 	local qualityButtons = {}
 	local function refreshQuality()
@@ -824,6 +880,8 @@ end
 local function playReveal(spin)
 	if type(spin) ~= "table" then spinPending = false; revealActive = false; return end
 	local tier = Shared.TIER_BY_INDEX[spin.tier] or Shared.TIERS[1]
+	local secretName = (type(spin.secretName) == "string" and spin.secretName) or (type(spin.secretType) == "string" and Shared.secretCarName(spin.secretType)) or nil
+	local displayName = secretName or tier.name
 	revealActive = true; spinPending = false
 	revealToken = revealToken + 1
 	local token = revealToken
@@ -842,12 +900,12 @@ local function playReveal(spin)
 		if token ~= revealToken then revealActive = false; return end
 		revealCard.BackgroundColor3 = tier.color
 		revealGrad.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, tier.color:Lerp(Color3.fromRGB(255, 255, 255), 0.3)), ColorSequenceKeypoint.new(1, tier.color) })
-		revealTitle.Text = tier.name; revealTitle.TextColor3 = P.text
+		revealTitle.Text = displayName; revealTitle.TextColor3 = P.text
 		revealSub.Text = string.format("Speed %d  |  %s/lap  |  LAUNCHING FROM GARAGE!", spin.speed or 0, Shared.money(spin.income or 0))
 		flashScreen(Color3.fromRGB(255, 255, 255))
 		playSound("buy", 0.6, 1.0)
 		spawnBurst(Vector3.new(0, 5.6, -6.5), tier.color, tier.color:Lerp(Color3.fromRGB(255, 255, 255), 0.4), 160, 14)
-		spawnFloatText(Vector3.new(0, 8.6, -8.2), tier.name, tier.accent, tier.color, "TurboRevealPopupHost", "TurboRevealPopup")
+		spawnFloatText(Vector3.new(0, 8.6, -8.2), displayName, tier.accent, tier.color, "TurboRevealPopupHost", "TurboRevealPopup")
 		if (tonumber(spin.tier) or 1) >= 6 then
 			spawnBurst(Vector3.new(0, 5.6, -6.5), Color3.fromRGB(255, 235, 120), tier.color, 220, 18)
 			flashScreen(tier.color)
@@ -926,6 +984,7 @@ local function applyState(snapshot)
 	current.passes = snapshot.passes or { cash2x = false, slots = false, auto = false, vip = false }
 	current.shop = snapshot.shop or { items = {}, oddsText = "", paidRandomRestricted = false }
 	current.boostSeconds = tonumber(snapshot.boostSeconds) or 0
+	settings.secretSoundVolume = math.clamp(tonumber(snapshot.secretSoundVolume) or settings.secretSoundVolume or 1, 0, 1)
 	local incomingSequence = tonumber(snapshot.spinSequence) or 0
 	if not stateReceived then stateReceived = true; if incomingSequence > lastSpinSequence then lastSpinSequence = incomingSequence end end
 	if current.dailyAvailable and not dailyShownOnce and openTab == nil then

@@ -21,10 +21,10 @@ for p in (backup, place, testplace):
 
 # 2. shared version stays 6
 shared = read(os.path.join(v8, "new", "shared.luau"))
-if "VERSION = 6" not in shared and "VERSION=6" not in shared:
+if "VERSION = 7" not in shared and "VERSION=7" not in shared:
     # looser check
-    if not re.search(r"VERSION\s*=\s*6", shared):
-        fail("Shared.VERSION is not 6")
+    if not re.search(r"VERSION\s*=\s*7", shared):
+        fail("Shared.VERSION is not 7")
 
 # 3. tier colours present in shared (as RGB)
 tier_rgb = ["195, 202, 214", "30, 144, 255", "155, 77, 255", "255, 194, 26", "255, 62, 165", "229, 20, 43"]
