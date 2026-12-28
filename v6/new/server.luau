@@ -80,7 +80,7 @@ local tryClaim
 local function playerStoreKey(player) return "Player_" .. tostring(player.UserId) end
 local function todayNumber() return math.floor(os.time() / 86400) end
 local function newDefaultData()
-	return { version = Shared.VERSION, cash = Shared.STARTING_CASH, cars = { { id = "c1", tier = 1, level = 1, speed = Shared.TIERS[1].speed, income = Shared.TIERS[1].income, laps = 0, totalEarned = 0, upgradeSpent = 0 } }, lotClaim = 0, pityEpic = 0, pityLegendary = 0, lastLogout = 0, nextCarId = 2, buys = 0, rebirths = 0, lastDailyDay = 0, dailyStreak = 0, questDay = todayNumber(), questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 0, passes = { cash2x = false, slots = false, auto = false, vip = false }, receipts = {}, boostEnd = 0, garageSlots = 0, secretGuaranteed = false }
+	return { version = Shared.VERSION, cash = Shared.STARTING_CASH, cars = { { id = "c1", tier = 1, level = 1, speed = Shared.TIERS[1].speed, income = Shared.TIERS[1].income, laps = 0, totalEarned = 0, upgradeSpent = 0 } }, lotClaim = 0, pityEpic = 0, pityLegendary = 0, lastLogout = 0, nextCarId = 2, buys = 0, rebirths = 0, lastDailyDay = 0, dailyStreak = 0, questDay = todayNumber(), questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 0, passes = { cash2x = false, slots = false, auto = false, vip = false }, receipts = {}, boostEnd = 0, garageSlots = 0, secretGuaranteed = false, lifeEarned = 0 }
 end
 local function normalizeData(raw)
 	if type(raw) ~= "table" then return nil end
@@ -110,6 +110,7 @@ local function normalizeData(raw)
 		boostEnd = 0,
 		garageSlots = nonNeg(raw.garageSlots, 0),
 		secretGuaranteed = (raw.secretGuaranteed == true),
+		lifeEarned = Shared.round2(Shared.safeNumber(raw.lifeEarned, 0, 0, Shared.MAX_CASH)),
 	}
 	if type(raw.questProgress) == "table" then
 		for _, key in ipairs({ "laps", "buys", "earn" }) do data.questProgress[key] = nonNeg(raw.questProgress[key], 0) end
@@ -278,6 +279,7 @@ local function serializeState(state)
 			boostEnd = state.boostEnd or (type(source) == "table" and source.boostEnd) or 0,
 			garageSlots = state.garageSlots or (type(source) == "table" and source.garageSlots) or 0,
 			secretGuaranteed = state.secretGuaranteed == true,
+			lifeEarned = Shared.round2(Shared.safeNumber(state.lifeEarned or 0, 0, 0, Shared.MAX_CASH)),
 			lastLogout = os.time(),
 			nextCarId = state.nextCarId or (type(source) == "table" and source.nextCarId) or 2,
 		}
@@ -702,7 +704,8 @@ local function queueRecall(state, car, forUpgrade)
 end
 local function startRecall(state, car)
 	local lot = state.lot; local padCF, padPos = getPadCF(lot); local exitPoint = lot:FindFirstChild("TrackExitPoint", true); local control = exitPoint and exitPoint.Position or padPos
-	car.recallQueued = false; car.status = "recalling"; car.transition = { t = 0, duration = 0.5, p0 = car.root.Position, p1 = control, p2 = padPos, startCF = car.root.CFrame, targetCF = padCF, padPos = padPos, padCF = padCF }
+	if (control - padPos).Magnitude > 40 then control = padPos end
+	car.recallQueued = false; car.status = "recalling"; car.transition = { t = 0, duration = 1.0, p0 = car.root.Position, p1 = control, p2 = padPos, startCF = car.root.CFrame, targetCF = padCF, padPos = padPos, padCF = padCF }
 	state.padBusy = car
 end
 local function advanceCar(car, dt, state)
@@ -808,6 +811,27 @@ local function releaseLot(state)
 	end
 	state.lot = nil; state.lotIndex = 0; state.cars = {}; state.inLot = false; state.playerHasLot = false; state.padBusy = nil; state.garageCheckpointIndex = 1; state.garageCheckpointS = 0
 end
+local function applyGarageTheme(state)
+	if not state or not state.lot then return end
+	local lot = state.lot
+	local interior = lot:FindFirstChild("Interior")
+	if not interior then return end
+	local stage = Shared.garageThemeStage(state.lifeEarned or 0)
+	local lotColor = Shared.LOT_COLORS[((lot:GetAttribute("LotIndex") or 1) - 1) % #Shared.LOT_COLORS + 1] or Shared.LOT_COLORS[1]
+	local sign = interior:FindFirstChild("GarageSign", true)
+	if sign and sign:IsA("BasePart") then sign.Color = lotColor end
+	local station = interior:FindFirstChild("TurboUpgradeStation", true)
+	if station then
+		for _, d in ipairs(station:GetDescendants()) do
+			if d:IsA("TextLabel") and d.Text == "UPGRADE STATION" then
+				d.TextColor3 = lotColor:Lerp(Color3.fromRGB(255,255,255), (stage-1)*0.15)
+			end
+		end
+		local light = station:FindFirstChild("StatusLight", true)
+		if light and light:IsA("BasePart") then light.Color = lotColor end
+	end
+	lot:SetAttribute("ThemeStage", stage)
+end
 local function refreshPassesAndPolicy(player, state)
 	if states[player] ~= state or state.removing then return end
 	local policyOk, policy = pcall(function() return PolicyService:GetPolicyInfoForPlayerAsync(player) end)
@@ -848,6 +872,7 @@ local function applyDataToState(state, data)
 	state.boostEnd = math.max(tonumber(state.boostEnd) or 0, tonumber(data.boostEnd) or 0)
 	state.garageSlots = data.garageSlots or 0
 	state.secretGuaranteed = (data.secretGuaranteed == true)
+	state.lifeEarned = Shared.round2(Shared.safeNumber(data.lifeEarned, 0, 0, Shared.MAX_CASH))
 	state.incomeMult = incomeMultOf(state)
 	state.dailyStreak = data.dailyStreak or 0; state.lastDailyDay = data.lastDailyDay or 0
 	state.questDay = data.questDay or 0
@@ -872,7 +897,7 @@ end
 
 local function startPlayer(player)
 	if states[player] then return end
-	local state = { player = player, inLot = false, claiming = false, removing = false, lot = nil, lotIndex = 0, cars = {}, cash = Shared.STARTING_CASH, nextCarId = 2, pityEpic = 0, pityLegendary = 0, storage = "session", notice = "Walk into a free lot and hold E to claim it!", activeCarCount = 0, incomePerSec = 0, padBusy = nil, lapsTotal = 0, totalEarned = 0, lastSpin = nil, spinSequence = 0, lotClaim = 0, offlineReward = nil, playerHasLot = false, garageCheckpointIndex = 1, garageCheckpointS = 0, buys = 0, rebirths = 0, incomeMult = 1, dailyStreak = 0, lastDailyDay = 0, questDay = 0, questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 99, passes = { cash2x = false, slots = false, auto = false, vip = false }, receipts = {}, savedReceipts = {}, boostEnd = 0, paidRandomRestricted = true, autoClock = 0, policyClock = 0, garageSlots = 0, secretGuaranteed = false }
+	local state = { player = player, inLot = false, claiming = false, removing = false, lot = nil, lotIndex = 0, cars = {}, cash = Shared.STARTING_CASH, nextCarId = 2, pityEpic = 0, pityLegendary = 0, storage = "session", notice = "Walk into a free lot and hold E to claim it!", activeCarCount = 0, incomePerSec = 0, padBusy = nil, lapsTotal = 0, totalEarned = 0, lastSpin = nil, spinSequence = 0, lotClaim = 0, offlineReward = nil, playerHasLot = false, garageCheckpointIndex = 1, garageCheckpointS = 0, buys = 0, rebirths = 0, incomeMult = 1, dailyStreak = 0, lastDailyDay = 0, questDay = 0, questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 99, passes = { cash2x = false, slots = false, auto = false, vip = false }, receipts = {}, savedReceipts = {}, boostEnd = 0, paidRandomRestricted = true, autoClock = 0, policyClock = 0, garageSlots = 0, secretGuaranteed = false, lifeEarned = 0 }
 	local data, mode = loadData(player)
 	if not data then data = newDefaultData(); mode = "load-failed"; state.notice = "Save could not load. Progress will not be saved." end
 	state.storage = mode; state.pendingData = data
@@ -916,7 +941,7 @@ tryClaim = function(player, lot)
 	local kiosk = lot:FindFirstChild("ClaimKiosk"); if kiosk then kiosk:Destroy() end
 	local side = lot:GetAttribute("SideSign") or 1; local template = (side < 0) and lotTemplateLeft or lotTemplateRight
 	local interior = template:Clone(); interior.Name = "Interior"; translateModel(interior, lot:GetAttribute("CenterX") or 0, lot:GetAttribute("CenterZ") or 0); interior.Parent = lot
-	state.lot = lot; state.lotIndex = index; state.lotClaim = index; state.playerHasLot = true; state.garageCheckpointIndex = trackIndexForPoint(lot:GetAttribute("MergeX") or 0, lot:GetAttribute("MergeZ") or 0); state.garageCheckpointS = trackCumulative[state.garageCheckpointIndex]; setLotLabel(lot, "GARAGE  -  LOT " .. tostring(index))
+	state.lot = lot; state.lotIndex = index; state.lotClaim = index; state.playerHasLot = true; state.garageCheckpointIndex = trackIndexForPoint(lot:GetAttribute("MergeX") or 0, lot:GetAttribute("MergeZ") or 0); state.garageCheckpointS = trackCumulative[state.garageCheckpointIndex]; setLotLabel(lot, "GARAGE  -  LOT " .. tostring(index)); applyGarageTheme(state)
 	local data = state.pendingData or newDefaultData()
 	local oldTutorial = state.tutorialStep
 	applyDataToState(state, data)
@@ -1022,7 +1047,7 @@ actionRemote.OnServerEvent:Connect(function(player, action, id, count)
 		state.cars = {}; state.padBusy = nil
 		state.rebirths = (state.rebirths or 0) + 1
 		state.incomeMult = incomeMultOf(state)
-		state.cash = Shared.STARTING_CASH; state.buys = 0; state.pityEpic = 0; state.pityLegendary = 0; state.nextCarId = 2; state.spinSequence = (state.spinSequence or 0) + 1
+		state.cash = Shared.STARTING_CASH; state.buys = 0; state.pityEpic = 0; state.pityLegendary = 0; state.nextCarId = 2; state.spinSequence = (state.spinSequence or 0) + 1; state.lifeEarned = 0; applyGarageTheme(state)
 		local starter = Shared.TIERS[1]
 		local created = createCarRuntime(state, { id = "c1", tier = 1, level = 1, speed = starter.speed, income = starter.income, laps = 0, totalEarned = 0, upgradeSpent = 0 }, 0)
 		if created then state.padBusy = created end
@@ -1215,30 +1240,52 @@ RunService.Heartbeat:Connect(function(dt)
 				local currentPosition = car.root.Position
 				-- sound effects: whoosh on pass-by, collision on hit (owner's lot, rate-limited)
 				if state.inLot and state.lot and (car.status == "active" or car.status == "recalling") then
-					local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
-					if hrp then
-						local dist = (hrp.Position - currentPosition).Magnitude
-						local now = os.clock()
-						car._whooshCd = car._whooshCd or 0; car._hitCd = car._hitCd or 0
+					local now = os.clock()
+					car._whooshCd = car._whooshCd or 0; car._hitCd = car._hitCd or 0
+					local ownerHrp = (player.Character) and player.Character:FindFirstChild("HumanoidRootPart")
+					if ownerHrp then
+						local dist = (ownerHrp.Position - currentPosition).Magnitude
 						if dist >= 5 and dist <= 14 and now >= car._whooshCd then
 							car._whooshCd = now + 1.5
 							pcall(function() fxEvent:FireClient(player, { type = "whoosh" }) end)
 						end
-						if dist < 4.5 and now >= car._hitCd then
-							car._hitCd = now + 3.0
-							pcall(function() fxEvent:FireClient(player, { type = "collision" }) end)
-							local hum = char:FindFirstChildOfClass("Humanoid")
-							if hum then
-								local away = (hrp.Position - currentPosition); away = Vector3.new(away.X, 0, away.Z)
-								if away.Magnitude < 0.1 then away = Vector3.new(0, 0, 1) end
-								away = away.Unit
-								local airTime = math.clamp((hrp.Velocity.Magnitude / 20), 0.5, 4)
-								pcall(function() hrp.AssemblyLinearVelocity = away * 35 + Vector3.new(0, 25, 0) end)
-								pcall(function() hum:ChangeState(Enum.HumanoidStateType.Ragdoll) end)
-								task.delay(airTime, function()
-									pcall(function() if hum and hum.Parent then hum:ChangeState(Enum.HumanoidStateType.GettingUp) end end)
-								end)
+					end
+					if now >= car._hitCd then
+						local hitSomeone = false
+						for _, pl in ipairs(Players:GetPlayers()) do
+							local char = pl.Character
+							if char and char.Parent then
+								local closest = math.huge
+								for _, part in ipairs(char:GetDescendants()) do
+									if part:IsA("BasePart") then
+										local d = (part.Position - currentPosition).Magnitude
+										if d < closest then closest = d end
+									end
+								end
+								if closest < 4.5 then
+									hitSomeone = true
+									local hrp = char:FindFirstChild("HumanoidRootPart")
+									local hum = char:FindFirstChildOfClass("Humanoid")
+									if hrp and hum then
+										local away = (hrp.Position - currentPosition); away = Vector3.new(away.X, 0, away.Z)
+										if away.Magnitude < 0.1 then away = Vector3.new(0, 0, 1) end
+										away = away.Unit
+										local airTime = math.clamp((hrp.Velocity.Magnitude / 20) + 0.5, 0.8, 4)
+										local vel = away * 45 + Vector3.new(0, 30, 0)
+										pcall(function() hrp.AssemblyLinearVelocity = vel end)
+										pcall(function() hum.PlatformStand = true end)
+										pcall(function() hum:ChangeState(Enum.HumanoidStateType.Ragdoll) end)
+										pcall(function() fxEvent:FireClient(pl, { type = "collision" }) end)
+										pcall(function() fxEvent:FireClient(pl, { type = "fling", velocity = vel, airTime = airTime }) end)
+										task.delay(airTime, function()
+											pcall(function() if hum and hum.Parent then hum.PlatformStand = false; hum:ChangeState(Enum.HumanoidStateType.GettingUp) end end)
+										end)
+									end
+								end
 							end
+						end
+						if hitSomeone then
+							car._hitCd = now + 2.0
 						end
 					end
 				end
@@ -1267,6 +1314,8 @@ RunService.Heartbeat:Connect(function(dt)
 						pcall(function() fxEvent:FireClient(player, { type = "secret_aura_finish", secretType = "aura", count = math.max(0, #state.cars - 1) }) end)
 					end
 					car.laps = (car.laps or 0) + lapsCompleted; car.totalEarned = (car.totalEarned or 0) + gained
+					state.lifeEarned = Shared.round2(Shared.safeNumber((state.lifeEarned or 0) + gained, 0, 0, Shared.MAX_CASH))
+					applyGarageTheme(state)
 					state.questProgress.laps = (state.questProgress.laps or 0) + lapsCompleted
 					state.questProgress.earn = (state.questProgress.earn or 0) + gained
 					if state.tutorialStep == 2 then state.tutorialStep = 3 end

@@ -262,6 +262,26 @@ do
 	buildStationInTemplate(lotTemplateLeft, -1)
 	buildStationInTemplate(lotTemplateRight, 1)
 
+	-- Raise garage walls and roof for more headroom (Phase 4f).
+	local function raiseGarageTemplate(template)
+		if not template then return end
+		local floor = template:FindFirstChild("GarageFloor", true)
+		local floorTop = floor and (floor.Position.Y + floor.Size.Y / 2) or 0
+		local station = template:FindFirstChild("TurboUpgradeStation", true)
+		local factor = 1.6
+		for _, d in ipairs(template:GetDescendants()) do
+			if d:IsA("BasePart") and not (station and d:IsDescendantOf(station)) and d.Name ~= "GarageFloor" and d.Name ~= "UpgradePad" and d.Name ~= "ActiveCars" and d.Position.Y >= floorTop + 1.5 then
+				local oldH = d.Size.Y
+			local newH = oldH * factor
+			d.Size = Vector3.new(d.Size.X, newH, d.Size.Z)
+			d.Position = Vector3.new(d.Position.X, d.Position.Y + (newH - oldH) / 2, d.Position.Z)
+		end
+		-- also raise the station arch? keep as is.
+	end
+	end
+	raiseGarageTemplate(lotTemplateLeft)
+	raiseGarageTemplate(lotTemplateRight)
+
 	-- one animation per batch, and the animation theme per upgrade kind
 	local IDLE1, IDLE2 = math.rad(8), math.rad(185)
 	local WORK1, WORK2 = math.rad(58), math.rad(104)

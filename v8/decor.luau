@@ -422,3 +422,32 @@ do
 		if not ok then warn("[Racing Tycoon] track decoration build failed: " .. tostring(err)) end
 	end)
 end
+
+-- Phase 4f: fix DEALERSHIP sign readability (move up, scale, recolor).
+task.spawn(function()
+	task.wait(2)
+	local world = Workspace:FindFirstChild("RacingTycoonWorld")
+	if not world then return end
+	for _, desc in ipairs(world:GetDescendants()) do
+		if desc:IsA("TextLabel") then
+			local txt = tostring(desc.Text or "")
+			if txt:upper():find("DEALERSHIP") then
+				local parent = desc.Parent
+				-- enlarge text
+				desc.TextScaled = true
+				local gui = parent
+				if gui and gui:IsA("SurfaceGui") then
+					local part = gui.Parent
+					if part and part:IsA("BasePart") then
+						-- move sign up and forward a bit
+						part.CFrame = part.CFrame + Vector3.new(0, 6, 0)
+						part.Size = Vector3.new(math.max(part.Size.X, 12), math.max(part.Size.Y, 2), part.Size.Z)
+					end
+				end
+			end
+		end
+		if desc:IsA("BasePart") and (desc.Name:lower():find("showroom") or desc.Name:lower():find("column")) then
+			-- lower any clipping column slightly? leave as is
+		end
+	end
+end)

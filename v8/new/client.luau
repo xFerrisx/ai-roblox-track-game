@@ -69,6 +69,7 @@ local SOUND_IDS = {
 	cash = "rbxassetid://9119227893",
 	whoosh = "rbxassetid://9119227893",
 	collision = "rbxassetid://138307089384990",
+	buy = "rbxassetid://127645268874265",
 	levelup = "rbxasset://sounds/bass.wav",
 	error = "rbxasset://sounds/switch.wav",
 	spark = "rbxasset://sounds/snap.wav",
@@ -205,6 +206,7 @@ tutorialSkip.Activated:Connect(function() actionRequest:FireServer("tutorial_ski
 local tabStrokes = {}
 local bigButtons = {}
 local menuItems = {
+	{ tab = "DEALERSHIP", icon = "D", color = P.green },
 	{ tab = "GARAGE", icon = "G", color = P.blue },
 	{ tab = "DRIVERS", icon = "D", color = P.yellow },
 	{ tab = "SHOP", icon = "S", color = P.green },
@@ -457,6 +459,20 @@ local function buildGarage()
 	content.CanvasSize = UDim2.new(0, 0, 0, y)
 end
 
+local function buildDealership()
+	local y = 0
+	local oddsBox = Instance.new("Frame"); oddsBox.Name = "TurboOdds"; oddsBox.Position = UDim2.new(0, 2, 0, 0); oddsBox.Size = UDim2.new(1, -12, 0, 122)
+	oddsBox.BackgroundColor3 = P.card; oddsBox.BorderSizePixel = 0; oddsBox.Parent = content
+	corner(oddsBox, 0.12); stroke(oddsBox, P.dark, 3)
+	local boostText = ""
+	if (tonumber(current.boostSeconds) or 0) > 0 then boostText = string.format("  |  BOOST x2 %dm left", math.ceil(current.boostSeconds / 60)) end
+	local oddsLines = addText(oddsBox, tostring((current.shop and current.shop.oddsText) or "") .. string.format("\nIncome multiplier now: x%.2f%s", tonumber(current.incomeMultiplier) or 1, boostText), UDim2.new(0, 10, 0, 6), UDim2.new(1, -20, 1, -12), P.text, F_BODY, 8, 12, true)
+	oddsLines.TextYAlignment = Enum.TextYAlignment.Top
+	y = 130
+	addText(content, "BUY RANDOM CAR in the dealership only. Shows odds, pity and boost above. Use BUY x1 or BUY x5 below.", UDim2.new(0, 2, 0, y), UDim2.new(1, -12, 0, 30), P.gray, F_BODY, 9, 12, true)
+	content.CanvasSize = UDim2.new(0, 0, 0, y + 40)
+end
+
 local function buildDrivers()
 	local cars = current.cars or {}
 	local active, total = 0, 0
@@ -707,6 +723,7 @@ local function updateTabOutlines()
 	end
 end
 local function updateBottomBar()
+	mainBtn.Visible = true
 	if openTab == "GARAGE" then
 		bottomBar.Visible = true
 		qtyBtn.Visible = true
@@ -718,10 +735,26 @@ local function updateBottomBar()
 		local maxCars = tonumber(current.maxCars) or Shared.MAX_CARS
 		local busy = spinPending or revealActive
 		local canSpin = current.claimed == true and current.hasGarage == true and not busy and current.padBusy == nil and owned < maxCars and (tonumber(current.cash) or 0) + 0.0001 >= cost
+		styleBtn(mainBtn, mainLabel, false, "", P.gray)
+		mainBtn.Visible = false
+		content.Size = UDim2.new(1, -24, 0, 296)
+	elseif openTab == "DEALERSHIP" then
+		bottomBar.Visible = true
+		qtyBtn.Visible = true
+		qtyLabel.Text = buyQty == 1 and "x1" or "x5"
+		styleBtn(qtyBtn, qtyLabel, true, buyQty == 1 and "BUY x1" or "BUY x5", P.blue)
+		mainBtn.Position = UDim2.new(0, 112, 0, 0); mainBtn.Size = UDim2.new(1, -112, 0, 52)
+		mainBtn.Visible = true
+		local cost = tonumber(current.spinCost) or Shared.SPIN_COST
+		local owned = #(current.cars or {})
+		local maxCars = tonumber(current.maxCars) or Shared.MAX_CARS
+		local busy = spinPending or revealActive
+		local canSpin = current.claimed == true and current.hasGarage == true and not busy and current.padBusy == nil and owned < maxCars and (tonumber(current.cash) or 0) + 0.0001 >= cost
 		styleBtn(mainBtn, mainLabel, canSpin, busy and "DRAWING..." or string.format("BUY RANDOM CAR  %s", Shared.money(cost)), P.green)
 		content.Size = UDim2.new(1, -24, 0, 296)
 	elseif openTab == "REBIRTH" then
 		bottomBar.Visible = true
+		mainBtn.Visible = true
 		qtyBtn.Visible = false
 		mainBtn.Position = UDim2.new(0, 0, 0, 0); mainBtn.Size = UDim2.new(1, 0, 0, 52)
 		content.Size = UDim2.new(1, -24, 0, 296)
@@ -733,7 +766,8 @@ end
 refreshTab = function(keepScroll)
 	local prevY = content.CanvasPosition.Y
 	for _, c in ipairs(content:GetChildren()) do c:Destroy() end
-	if openTab == "GARAGE" then buildGarage()
+	if openTab == "DEALERSHIP" then buildDealership()
+	elseif openTab == "GARAGE" then buildGarage()
 	elseif openTab == "DRIVERS" then buildDrivers()
 	elseif openTab == "SHOP" then buildShop()
 	elseif openTab == "REWARDS" then buildRewards()
@@ -761,7 +795,7 @@ closePanel = function()
 	updateTabOutlines()
 end
 mainBtn.Activated:Connect(function()
-	if openTab == "GARAGE" then
+	if openTab == "GARAGE" or openTab == "DEALERSHIP" then
 		if mainBtn.Active then
 			spinPending = true
 			updateBottomBar()
@@ -811,7 +845,7 @@ local function playReveal(spin)
 		revealTitle.Text = tier.name; revealTitle.TextColor3 = P.text
 		revealSub.Text = string.format("Speed %d  |  %s/lap  |  LAUNCHING FROM GARAGE!", spin.speed or 0, Shared.money(spin.income or 0))
 		flashScreen(Color3.fromRGB(255, 255, 255))
-		playSound("spark", 0.5, 1.2)
+		playSound("buy", 0.6, 1.0)
 		spawnBurst(Vector3.new(0, 5.6, -6.5), tier.color, tier.color:Lerp(Color3.fromRGB(255, 255, 255), 0.4), 160, 14)
 		spawnFloatText(Vector3.new(0, 8.6, -8.2), tier.name, tier.accent, tier.color, "TurboRevealPopupHost", "TurboRevealPopup")
 		if (tonumber(spin.tier) or 1) >= 6 then
@@ -949,7 +983,7 @@ stateUpdated.OnClientEvent:Connect(applyState)
 panelOpened.OnClientEvent:Connect(function(which)
 	if which == "upgrade" then openPanel("GARAGE")
 	elseif which == "monitor" then openPanel("DRIVERS")
-	elseif which == "gacha" then openPanel("GARAGE") end
+	elseif which == "gacha" then openPanel("DEALERSHIP") end
 end)
 fxEvent.OnClientEvent:Connect(function(payload)
 	if type(payload) ~= "table" then return end
@@ -962,6 +996,14 @@ fxEvent.OnClientEvent:Connect(function(payload)
 		playSound("whoosh", 0.35, 1.0)
 	elseif payload.type == "collision" then
 		playSound("collision", 0.6, 1.0)
+	elseif payload.type == "fling" then
+		local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hrp then pcall(function() hrp.AssemblyLinearVelocity = payload.velocity end) end
+		if hum then pcall(function() hum.PlatformStand = true; hum:ChangeState(Enum.HumanoidStateType.Ragdoll) end) end
+		task.delay(tonumber(payload.airTime) or 1.5, function()
+			if hum and hum.Parent then pcall(function() hum.PlatformStand = false; hum:ChangeState(Enum.HumanoidStateType.GettingUp) end) end
+		end)
 	elseif payload.type == "secret_finish" then
 		playSound("secret_finish", 0.5, 1.0)
 	elseif payload.type == "secret_pass" then
