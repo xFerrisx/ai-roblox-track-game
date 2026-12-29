@@ -332,13 +332,6 @@ function Shared.oddsText(incomeMult, boostActive)
 end
 
 -- Garage theming (Phase 4f): stage by progress since last rebirth.
-Shared.LOT_COLORS = {
-	Color3.fromRGB(70, 130, 200),
-	Color3.fromRGB(200, 90, 90),
-	Color3.fromRGB(90, 180, 110),
-	Color3.fromRGB(180, 150, 60),
-	Color3.fromRGB(150, 90, 180),
-}
 function Shared.garageThemeStage(lifeEarned)
 	local v = tonumber(lifeEarned) or 0
 	if v >= 1000000 then return 5 end

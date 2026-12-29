@@ -332,7 +332,7 @@ do
 		end
 
 		local wallColor = Color3.fromRGB(45, 48, 55)
-		local trimColor = Color3.fromRGB(229, 32, 43)
+		local trimColor = Color3.fromRGB(150, 150, 155)
 		local glassColor = Color3.fromRGB(180, 210, 240)
 		-- corner pillars
 		for _, sx in ipairs({ -halfW, halfW }) do
@@ -383,10 +383,8 @@ do
 				tire.Shape = Enum.PartType.Cylinder
 			end
 		end
-		-- floor stripes
-		for i = 1, 3 do
-			mk("FloorStripe", Vector3.new(width - 4, 0.05, 0.6), rotPos(-halfD + 4 + i * 4, 0, floorTop + 0.03), trimColor)
-		end
+		-- single painted threshold stripe at the door (lot colour applied at claim time)
+		mk("ThresholdStripe", Vector3.new(doorW + 2, 0.05, 0.6), rotPos(halfD - 0.3, 0, floorTop + 0.03), trimColor)
 		-- driveway slab on the track side
 		mk("Driveway", Vector3.new(12, 0.2, width * 0.6), rotPos(halfD + 6, 0, floorTop - 0.1), Color3.fromRGB(90, 95, 105))
 		-- sign on front
