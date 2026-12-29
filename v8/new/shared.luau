@@ -3,7 +3,7 @@
 
 local Shared = {}
 
-Shared.VERSION = 10
+Shared.VERSION = 11
 Shared.AUTOSAVE_INTERVAL = 60
 Shared.SAVE_RETRIES = 3
 Shared.LOCK_TTL = 180
@@ -93,7 +93,7 @@ Shared.AUTO_UPGRADE_KIND = "income"
 Shared.ROBUX_PLACEHOLDER_MIN = 100000
 
 Shared.TIERS = {
-	{ id = "basic", name = "Basic", shortName = "Basic", chance = 0.60, speed = 70, income = 25, upgradeBase = 60, sellBase = 50, color = Color3.fromRGB(195, 202, 214), accent = Color3.fromRGB(91, 100, 117), effect = "plain" },
+	{ id = "basic", name = "Basic", shortName = "Basic", chance = 0.5915, speed = 70, income = 25, upgradeBase = 60, sellBase = 50, color = Color3.fromRGB(195, 202, 214), accent = Color3.fromRGB(91, 100, 117), effect = "plain" },
 	{ id = "rare", name = "Rare", shortName = "Rare", chance = 0.25, speed = 88, income = 48, upgradeBase = 130, sellBase = 90, color = Color3.fromRGB(30, 144, 255), accent = Color3.fromRGB(255, 255, 255), effect = "glow" },
 	{ id = "epic", name = "Epic", shortName = "Epic", chance = 0.10, speed = 108, income = 82, upgradeBase = 280, sellBase = 200, color = Color3.fromRGB(155, 77, 255), accent = Color3.fromRGB(43, 16, 85), effect = "trail" },
 	{ id = "legendary", name = "Legendary", shortName = "Legendary", chance = 0.04, speed = 132, income = 140, upgradeBase = 600, sellBase = 500, color = Color3.fromRGB(255, 194, 26), accent = Color3.fromRGB(26, 26, 26), effect = "sparkle" },
