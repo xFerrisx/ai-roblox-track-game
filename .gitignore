@@ -1,17 +1,1 @@
-# Roblox Studio lock files
-*.rbxl.lock
-*.rbxlx.lock
-
-# Local junk
-.freebuff/
-*.tmp
-*.temp
-.DS_Store
-Thumbs.db
-
-# Temp screenshot output (user temp dir is outside repo, but guard anyway)
-*.png.tmp
-__pycache__/
-*.pyc
-v8/screenshots/
-screenshots/
+qa/node_modules/
