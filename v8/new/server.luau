@@ -81,7 +81,7 @@ local attachLotStation
 local function playerStoreKey(player) return "Player_" .. tostring(player.UserId) end
 local function todayNumber() return math.floor(os.time() / 86400) end
 local function newDefaultData()
-	return { version = Shared.VERSION, cash = Shared.STARTING_CASH, cars = { { id = "c1", tier = 1, level = 1, speed = Shared.TIERS[1].speed, income = Shared.TIERS[1].income, laps = 0, totalEarned = 0, upgradeSpent = 0 } }, lotClaim = 0, pityEpic = 0, pityLegendary = 0, lastLogout = 0, nextCarId = 2, buys = 0, rebirths = 0, lastDailyDay = 0, dailyStreak = 0, questDay = todayNumber(), questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 0, passes = { cash2x = false, slots = false, auto = false, vip = false }, receipts = {}, boostEnd = 0, garageSlots = 0, secretGuaranteed = false, lifeEarned = 0, sfxVolume = 1 }
+	return { version = Shared.VERSION, cash = Shared.STARTING_CASH, cars = { { id = "c1", tier = 1, level = 1, speed = Shared.TIERS[1].speed, income = Shared.TIERS[1].income, laps = 0, totalEarned = 0, upgradeSpent = 0 } }, lotClaim = 0, pityEpic = 0, pityLegendary = 0, lastLogout = 0, nextCarId = 2, buys = 0, rebirths = 0, lastDailyDay = 0, dailyStreak = 0, questDay = todayNumber(), questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 0, passes = { cash2x = false, slots = false, auto = false, vip = false, rebirth2x = false }, receipts = {}, boostEnd = 0, garageSlots = 0, secretGuaranteed = false, lifeEarned = 0, sfxVolume = 1 }
 end
 local function normalizeData(raw)
 	if type(raw) ~= "table" then return nil end
@@ -106,7 +106,7 @@ local function normalizeData(raw)
 		questClaimed = {},
 		discovered = { [1] = true },
 		tutorialStep = legacy and 99 or 0,
-		passes = { cash2x = false, slots = false, auto = false, vip = false },
+		passes = { cash2x = false, slots = false, auto = false, vip = false, rebirth2x = false },
 		receipts = {},
 		boostEnd = 0,
 		garageSlots = nonNeg(raw.garageSlots, 0),
@@ -129,7 +129,7 @@ local function normalizeData(raw)
 	end
 	if not legacy and raw.tutorialStep ~= nil then data.tutorialStep = math.clamp(nonNeg(raw.tutorialStep, 99), 0, 99) end
 	if type(raw.passes) == "table" then
-		for _, key in ipairs({ "cash2x", "slots", "auto", "vip" }) do if raw.passes[key] == true then data.passes[key] = true end end
+		for _, key in ipairs({ "cash2x", "slots", "auto", "vip", "rebirth2x" }) do if raw.passes[key] == true then data.passes[key] = true end end
 	end
 	if type(raw.receipts) == "table" then
 		for _, rid in ipairs(raw.receipts) do
@@ -325,6 +325,7 @@ end
 local function incomeMultOf(state)
 	local mult = Shared.incomeMultiplier(state.rebirths or 0)
 	if state.passes and state.passes.cash2x then mult = mult * Shared.CASH2X_MULT end
+	if state.passes and state.passes.rebirth2x then mult = mult * 2 end
 	if (state.boostEnd or 0) > os.time() then mult = mult * Shared.BOOST_MULT end
 	return mult
 end
@@ -721,7 +722,28 @@ local function startRecall(state, car)
 	if (control - padPos).Magnitude > 40 then control = padPos end
 	car.recallQueued = false; car.status = "recalling"; car.transition = { t = 0, duration = 1.0, p0 = car.root.Position, p1 = control, p2 = padPos, startCF = car.root.CFrame, targetCF = padCF, padPos = padPos, padCF = padCF }
 	state.padBusy = car
+	spawnDriverCharacter(state, car.root.Position, padPos, (car.id or "car") .. " Driver")
 end
+local function spawnDriverCharacter(state, fromPos, toPos, driverName)
+	pcall(function()
+		if not state or not state.lot then return end
+		local desc = Instance.new("HumanoidDescription")
+		local model = Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+		model.Name = driverName or "Driver"
+		model.Parent = state.lot
+		local hrp = model:FindFirstChild("HumanoidRootPart")
+		if hrp then hrp.CFrame = CFrame.new(fromPos + Vector3.new(0, 3, 0)) end
+		local head = model:FindFirstChild("Head")
+		if head then
+			local bg = Instance.new("BillboardGui"); bg.Size = UDim2.new(0, 100, 0, 30); bg.StudsOffset = Vector3.new(0, 2.5, 0); bg.AlwaysOnTop = true; bg.Parent = head
+			local lbl = Instance.new("TextLabel"); lbl.Size = UDim2.new(1, 0, 1, 0); lbl.BackgroundTransparency = 1; lbl.Text = driverName or "Driver"; lbl.TextColor3 = Color3.new(1, 1, 1); lbl.TextScaled = true; lbl.Parent = bg
+		end
+		local hum = model:FindFirstChildOfClass("Humanoid")
+		if hum and toPos then hum:MoveTo(toPos) end
+		game:GetService("Debris"):AddItem(model, 6)
+	end)
+end
+
 local function advanceCar(car, dt, state)
 	if car.status == "launching" then
 		local tr = car.transition; tr.t = tr.t + dt / tr.duration
@@ -729,6 +751,10 @@ local function advanceCar(car, dt, state)
 		if tr.t >= 1 then
 			car.status = "active"; car.waypointIndex = tr.startIndex; car.offset = 0; car.transition = nil
 			if state and state.padBusy == car then state.padBusy = nil end
+			if state and state.lot then
+				local padCF2, padPos2 = getPadCF(state.lot)
+				spawnDriverCharacter(state, padPos2, car.root.Position, (car.id or "car") .. " Driver")
+			end
 			if car.upgradeHighlight then car.upgradeHighlight.Enabled = false end
 			updateCarTransform(car); return 0
 		end
@@ -908,9 +934,9 @@ local function applyDataToState(state, data)
 	state.pityEpic = data.pityEpic or 0; state.pityLegendary = data.pityLegendary or 0; state.lotClaim = data.lotClaim or 0
 	state.buys = data.buys or 0; state.rebirths = data.rebirths or 0
 	local oldPasses = state.passes
-	state.passes = { cash2x = false, slots = false, auto = false, vip = false }
-	if type(oldPasses) == "table" then for _, key in ipairs({ "cash2x", "slots", "auto", "vip" }) do if oldPasses[key] == true then state.passes[key] = true end end end
-	if type(data.passes) == "table" then for _, key in ipairs({ "cash2x", "slots", "auto", "vip" }) do if data.passes[key] == true then state.passes[key] = true end end end
+	state.passes = { cash2x = false, slots = false, auto = false, vip = false, rebirth2x = false }
+	if type(oldPasses) == "table" then for _, key in ipairs({ "cash2x", "slots", "auto", "vip", "rebirth2x" }) do if oldPasses[key] == true then state.passes[key] = true end end end
+	if type(data.passes) == "table" then for _, key in ipairs({ "cash2x", "slots", "auto", "vip", "rebirth2x" }) do if data.passes[key] == true then state.passes[key] = true end end end
 	state.receipts = type(state.receipts) == "table" and state.receipts or {}
 	state.savedReceipts = type(state.savedReceipts) == "table" and state.savedReceipts or {}
 	if type(data.receipts) == "table" then
@@ -950,7 +976,7 @@ end
 
 local function startPlayer(player)
 	if states[player] then return end
-	local state = { player = player, inLot = false, claiming = false, removing = false, lot = nil, lotIndex = 0, cars = {}, cash = Shared.STARTING_CASH, nextCarId = 2, pityEpic = 0, pityLegendary = 0, storage = "session", notice = "Walk into a free lot and hold E to claim it!", activeCarCount = 0, incomePerSec = 0, padBusy = nil, lapsTotal = 0, totalEarned = 0, lastSpin = nil, spinSequence = 0, lotClaim = 0, offlineReward = nil, playerHasLot = false, garageCheckpointIndex = 1, garageCheckpointS = 0, buys = 0, rebirths = 0, incomeMult = 1, dailyStreak = 0, lastDailyDay = 0, questDay = 0, questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 99, passes = { cash2x = false, slots = false, auto = false, vip = false }, receipts = {}, savedReceipts = {}, boostEnd = 0, paidRandomRestricted = true, autoClock = 0, policyClock = 0, garageSlots = 0, secretGuaranteed = false, lifeEarned = 0, sfxVolume = 1 }
+	local state = { player = player, inLot = false, claiming = false, removing = false, lot = nil, lotIndex = 0, cars = {}, cash = Shared.STARTING_CASH, nextCarId = 2, pityEpic = 0, pityLegendary = 0, storage = "session", notice = "Walk into a free lot and hold E to claim it!", activeCarCount = 0, incomePerSec = 0, padBusy = nil, lapsTotal = 0, totalEarned = 0, lastSpin = nil, spinSequence = 0, lotClaim = 0, offlineReward = nil, playerHasLot = false, garageCheckpointIndex = 1, garageCheckpointS = 0, buys = 0, rebirths = 0, incomeMult = 1, dailyStreak = 0, lastDailyDay = 0, questDay = 0, questProgress = { laps = 0, buys = 0, earn = 0 }, questClaimed = {}, discovered = { [1] = true }, tutorialStep = 99, passes = { cash2x = false, slots = false, auto = false, vip = false, rebirth2x = false }, receipts = {}, savedReceipts = {}, boostEnd = 0, paidRandomRestricted = true, autoClock = 0, policyClock = 0, garageSlots = 0, secretGuaranteed = false, lifeEarned = 0, sfxVolume = 1 }
 	local data, mode = loadData(player)
 	if not data then data = newDefaultData(); mode = "load-failed"; state.notice = "Save could not load. Progress will not be saved." end
 	state.storage = mode; state.pendingData = data
@@ -1094,31 +1120,11 @@ actionRemote.OnServerEvent:Connect(function(player, action, id, count)
 		return
 	end
 	if action == "rebirth" then
-		if not state.inLot then rejectRequest(state, "Claim a lot and garage first!"); return end
-		local cost = Shared.rebirthCost(state.rebirths or 0)
-		if (state.cash or 0) + 0.0001 < cost then rejectRequest(state, string.format("You need %s more cash to rebirth.", Shared.money(cost - (state.cash or 0)))); return end
-		if state.padBusy then rejectRequest(state, "Wait for the garage pad to finish first."); return end
-		for _, c in ipairs(state.cars) do
-			if c.recallQueued or (c.upgradeQueue and #c.upgradeQueue > 0) or c.status == "upgrading" or c.status == "recalling" or c.status == "launching" then rejectRequest(state, "Wait for all cars to settle before rebirth."); return end
-		end
-		local keptSecrets = {}
-		for _, c in ipairs(state.cars) do if c.tier == #Shared.TIERS then table.insert(keptSecrets, c) end end
-		for _, c in ipairs(state.cars) do if c.model then c.model:Destroy() end end
-		state.cars = {}; state.padBusy = nil
-		state.rebirths = (state.rebirths or 0) + 1
-		state.incomeMult = incomeMultOf(state)
-		state.cash = Shared.STARTING_CASH; state.buys = 0; state.pityEpic = 0; state.pityLegendary = 0; state.nextCarId = 2; state.spinSequence = (state.spinSequence or 0) + 1; state.lifeEarned = 0; applyGarageTheme(state)
-		local starter = Shared.TIERS[1]
-		local created = createCarRuntime(state, { id = "c1", tier = 1, level = 1, speed = starter.speed, income = starter.income, laps = 0, totalEarned = 0, upgradeSpent = 0 }, 0)
-		if created then state.padBusy = created end
-		for _, sc in ipairs(keptSecrets) do
-			local tdef = Shared.TIERS[sc.tier] or Shared.TIERS[1]
-			local c2 = createCarRuntime(state, { id = sc.id, tier = sc.tier, level = sc.level or 1, speed = sc.speed or tdef.speed, income = sc.income or tdef.income, laps = 0, totalEarned = 0, upgradeSpent = sc.upgradeSpent or 0, secretType = sc.secretType }, 0)
-			if c2 then c2.status = "parked" end
-		end
-		state.notice = string.format("Rebirth %d complete! Income multiplier is now x%.2f. Fresh start with $%s.", state.rebirths, state.incomeMult, Shared.formatNumber(Shared.STARTING_CASH))
+		local ok, msg = performRebirth(state)
+		if not ok then rejectRequest(state, msg); return end
+		state.notice = msg
 		publishState(state, state.notice); syncSoon(state, 0.9)
-		print(string.format("[Racing Tycoon] %s rebirthed to %d (multiplier %.2f, cost %s)", player.Name, state.rebirths, state.incomeMult, Shared.money(cost)))
+		print(string.format("[Racing Tycoon] %s rebirthed to %d", player.Name, state.rebirths))
 		return
 	end
 	if action == "set_sfx_volume" or action == "set_secret_sound" then
@@ -1313,6 +1319,8 @@ RunService.Heartbeat:Connect(function(dt)
 				for _, other in ipairs(state.cars) do if other == busy then found = true; break end end
 				if not found or (busy.status == "active" and not busy.recallQueued) then state.padBusy = nil end
 			end
+			local prevProgress = {}
+			for _, c in ipairs(state.cars) do prevProgress[c] = (trackCumulative[c.waypointIndex] or 0) + (c.offset or 0) end
 			for _, car in ipairs(state.cars) do
 				local previousPosition = car.root.Position; local wasActive = car.status == "active"
 				local lapsCompleted = advanceCar(car, step, state) or 0
@@ -1381,8 +1389,7 @@ RunService.Heartbeat:Connect(function(dt)
 						car.tungMult = math.min(5, (car.tungMult or 1) * 1.1)
 						secretBonus = Shared.round2(car.income * (car.tungMult - 1) * lapsCompleted * mult)
 					elseif car.secretType == "67" then
-						local others = math.max(0, #state.cars - 1)
-						secretBonus = Shared.round2(6.70 * others * lapsCompleted)
+						secretBonus = 0
 					elseif car.secretType == "aura" then
 						local others = math.max(0, #state.cars - 1)
 						secretBonus = Shared.round2(5 * others * lapsCompleted)
@@ -1393,7 +1400,7 @@ RunService.Heartbeat:Connect(function(dt)
 					if car.secretType == "tung" then
 						pcall(function() fxEvent:FireClient(player, { type = "secret_finish", secretType = "tung" }) end)
 					elseif car.secretType == "67" then
-						pcall(function() fxEvent:FireClient(player, { type = "secret_pass", secretType = "67" }) end)
+						-- pass effects are fired per real pass below
 					elseif car.secretType == "aura" then
 						pcall(function() fxEvent:FireClient(player, { type = "secret_aura_finish", secretType = "aura", count = math.max(0, #state.cars - 1) }) end)
 					end
@@ -1406,6 +1413,32 @@ RunService.Heartbeat:Connect(function(dt)
 					state.notice = string.format("Lap complete! +%s", Shared.money(gained)); updatePlayerAttributes(state); player:SetAttribute("LastNotice", state.notice)
 					local reward = { amount = gained, position = currentPosition + Vector3.new(0, 3.8, 0), carId = car.id, tier = car.tier }
 					stateRemote:FireClient(player, makeSnapshot(state, state.notice, reward))
+				end
+			end
+			-- True per-pass detection for 67 cars.
+			for _, car in ipairs(state.cars) do
+				if car.secretType == "67" and (car.status == "active" or car.status == "recalling") then
+					car._passedIds = car._passedIds or {}
+					local cur = (trackCumulative[car.waypointIndex] or 0) + (car.offset or 0)
+					local prevSix = prevProgress[car] or cur
+					local wrapped = cur < prevSix
+					if wrapped then cur = cur + TRACK_TOTAL; car._passedIds = {}; car.lapPassCount = 0 end
+					for _, other in ipairs(state.cars) do
+						if other ~= car and (other.status == "active" or other.status == "recalling") then
+							local curOther = (trackCumulative[other.waypointIndex] or 0) + (other.offset or 0)
+							local prevOther = prevProgress[other] or curOther
+							if curOther < prevOther then curOther = curOther + TRACK_TOTAL end
+							if prevOther > prevSix and cur >= curOther and not car._passedIds[other.id] then
+								car._passedIds[other.id] = true
+								car.lapPassCount = (car.lapPassCount or 0) + 1
+								local passGain = Shared.round2(6.70)
+								state.cash = Shared.round2(Shared.safeNumber(state.cash + passGain, 0, 0, Shared.MAX_CASH))
+								state.lifeEarned = Shared.round2(Shared.safeNumber((state.lifeEarned or 0) + passGain, 0, 0, Shared.MAX_CASH))
+								state.questProgress.earn = (state.questProgress.earn or 0) + passGain
+								pcall(function() fxEvent:FireClient(player, { type = "secret_pass", secretType = "67", count = car.lapPassCount }) end)
+							end
+						end
+					end
 				end
 			end
 			if hasPass(state, "auto") then
@@ -1450,6 +1483,34 @@ for _, product in ipairs(Shared.PRODUCTS) do
 	if Shared.isRealId(product.productId) then PRODUCT_BY_ID[product.productId] = product end
 end
 
+local function performRebirth(state)
+	if not state.inLot then return false, "Claim a lot and garage first!" end
+	local cost = Shared.rebirthCost(state.rebirths or 0)
+	if (state.cash or 0) + 0.0001 < cost then return false, string.format("You need %s more cash to rebirth.", Shared.money(cost - (state.cash or 0))) end
+	if state.padBusy then return false, "Wait for the garage pad to finish first." end
+	for _, c in ipairs(state.cars) do
+		if c.recallQueued or (c.upgradeQueue and #c.upgradeQueue > 0) or c.status == "upgrading" or c.status == "recalling" or c.status == "launching" then return false, "Wait for all cars to settle before rebirth." end
+	end
+	local keptSecrets = {}
+	for _, c in ipairs(state.cars) do if c.tier == #Shared.TIERS then table.insert(keptSecrets, c) end end
+	for _, c in ipairs(state.cars) do if c.model then c.model:Destroy() end end
+	state.cars = {}; state.padBusy = nil
+	state.rebirths = (state.rebirths or 0) + 1
+	state.incomeMult = incomeMultOf(state)
+	state.cash = Shared.STARTING_CASH; state.buys = 0; state.pityEpic = 0; state.pityLegendary = 0; state.nextCarId = 2; state.spinSequence = (state.spinSequence or 0) + 1; applyGarageTheme(state)
+	local starter = Shared.TIERS[1]
+	local created = createCarRuntime(state, { id = "c1", tier = 1, level = 1, speed = starter.speed, income = starter.income, laps = 0, totalEarned = 0, upgradeSpent = 0 }, 0)
+	if created then state.padBusy = created end
+	for _, sc in ipairs(keptSecrets) do
+		local tdef = Shared.TIERS[sc.tier] or Shared.TIERS[1]
+		local c2 = createCarRuntime(state, { id = sc.id, tier = sc.tier, level = sc.level or 1, speed = sc.speed or tdef.speed, income = sc.income or tdef.income, laps = 0, totalEarned = 0, upgradeSpent = sc.upgradeSpent or 0, secretType = sc.secretType }, 0)
+		if c2 then c2.status = "parked" end
+	end
+	pcall(function() updateLeaderboardEntry(state.player, state) end)
+	return true, string.format("Rebirth %d complete! Income multiplier is now x%.2f. Fresh start with $%s.", state.rebirths, state.incomeMult, Shared.formatNumber(Shared.STARTING_CASH))
+end
+
+
 local function grantProduct(state, product)
 	if product.kind == "cash" then
 		local amount = Shared.safeNumber(product.amount, 0, 0, Shared.MAX_CASH)
@@ -1474,6 +1535,49 @@ local function grantProduct(state, product)
 		if state.padBusy == nil then state.padBusy = created end
 		state.discovered[tierIndex] = true
 		return true, string.format("Direct purchase: %s car %s is launching from your garage.", tier.name, newId)
+	elseif product.kind == "rebirth" then
+		local ok, msg = performRebirth(state)
+		if not ok then return false, msg end
+		state.notice = msg
+		publishState(state, state.notice)
+		return true, msg
+	elseif product.kind == "roll" then
+		local count = math.clamp(math.floor(Shared.safeNumber(product.count, 1, 1, 10)), 1, 10)
+		local rolled = 0
+		for i = 1, count do
+			if not state.playerHasLot or not hasValidGarage(state) then break end
+			if #state.cars >= maxCarsFor(state) then break end
+			if state.padBusy then break end
+			local cashBefore, epicBefore, legendaryBefore, seqBefore, nextBefore, buysBefore = state.cash, state.pityEpic, state.pityLegendary, state.spinSequence, state.nextCarId, state.buys
+			state.buys = (state.buys or 0) + 1
+			state.pityEpic = (state.pityEpic or 0) + 1
+			state.pityLegendary = (state.pityLegendary or 0) + 1
+			local tierIndex = Shared.rollTier(math.random(), state.pityEpic, state.pityLegendary)
+			if (state.buys or 0) <= 3 and tierIndex < 2 then tierIndex = 2 end
+			local secretTypes = { "tung", "67", "aura" }
+			if (state.buys or 0) <= 10 and state.secretGuaranteed ~= true then
+				if (state.buys or 0) == 10 then tierIndex = #Shared.TIERS end
+			end
+			if tierIndex >= 4 then state.pityEpic = 0; state.pityLegendary = 0 elseif tierIndex == 3 then state.pityEpic = 0 end
+			local tier = Shared.TIER_BY_INDEX[tierIndex]
+			local secretType = nil
+			if tierIndex == #Shared.TIERS then secretType = secretTypes[math.random(1, #secretTypes)]; state.secretGuaranteed = true end
+			local newId = "c" .. tostring(state.nextCarId or 2); state.nextCarId = (state.nextCarId or 2) + 1
+			state.spinSequence = (state.spinSequence or 0) + 1
+			local created = createCarRuntime(state, { id = newId, tier = tierIndex, level = 1, speed = tier.speed, income = tier.income, laps = 0, totalEarned = 0, upgradeSpent = 0, secretType = secretType }, 0)
+			if not created then
+				state.cash = cashBefore; state.pityEpic = epicBefore; state.pityLegendary = legendaryBefore; state.spinSequence = seqBefore; state.nextCarId = nextBefore; state.buys = buysBefore
+				return false, "Car could not be created."
+			end
+			state.padBusy = created
+			state.questProgress.buys = (state.questProgress.buys or 0) + 1
+			state.discovered[tierIndex] = true
+			rolled = rolled + 1
+		end
+		if rolled <= 0 then return false, "No roll could be granted." end
+		state.notice = string.format("Robux rolls complete. %d car(s) launched.", rolled)
+		publishState(state, state.notice)
+		return true, state.notice
 	end
 	return false, "Unknown product kind."
 end
@@ -1565,6 +1669,81 @@ MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passI
 end)
 
 print(string.format("[Racing Tycoon v4b] Server ready: %d lots, %d waypoints, track %.1f studs", #lots, TRACK_POINT_COUNT, TRACK_LENGTH))
+
+-- ===== Sky leaderboard (Phase 6) =====
+local DataStoreService = game:GetService("DataStoreService")
+local moneyStore, rebirthStore
+pcall(function() moneyStore = DataStoreService:GetOrderedDataStore("RT_LifetimeMoney_v1") end)
+pcall(function() rebirthStore = DataStoreService:GetOrderedDataStore("RT_Rebirths_v1") end)
+
+local function updateLeaderboardEntry(player, state)
+	if not state then return end
+	pcall(function()
+		if moneyStore then moneyStore:SetAsync("u_" .. tostring(player.UserId), math.floor((state.lifeEarned or 0) * 100)) end
+		if rebirthStore then rebirthStore:SetAsync("u_" .. tostring(player.UserId), state.rebirths or 0) end
+	end)
+end
+
+-- board parts
+local skyBoard = Instance.new("Model"); skyBoard.Name = "SkyLeaderboard"; skyBoard.Parent = workspace
+local boardPart = Instance.new("Part"); boardPart.Name = "SkyLeaderboardBoard"; boardPart.Size = Vector3.new(120, 60, 2); boardPart.Anchored = true; boardPart.CanCollide = false; boardPart.CFrame = CFrame.new(0, 220, 0); boardPart.Parent = skyBoard
+local gui = Instance.new("SurfaceGui"); gui.Name = "SkyLeaderboardGui"; gui.Face = Enum.NormalId.Front; gui.SizingMode = Enum.SurfaceSizingMode.PixelsPerStud; gui.PixelsPerStud = 2; gui.Parent = boardPart
+local label = Instance.new("TextLabel"); label.Name = "SkyLeaderboardText"; label.Size = UDim2.new(1,0,1,0); label.BackgroundTransparency = 1; label.TextColor3 = Color3.fromRGB(255,255,255); label.TextScaled = false; label.TextSize = 14; label.Font = Enum.Font.GothamBold; label.TextXAlignment = Enum.TextXAlignment.Left; label.TextYAlignment = Enum.TextYAlignment.Top; label.Text = "SKY LEADERBOARD (offline)\nLoading..."; label.Parent = gui
+
+local function refreshSkyLeaderboard()
+	local lines = { "SKY LEADERBOARD - ALL TIME", "Rank  Name  Money  Rebirths", "--------------------------------" }
+	local offline = (moneyStore == nil or rebirthStore == nil)
+	if offline then
+		lines[1] = "SKY LEADERBOARD (offline)"
+		for i = 1, 5 do lines[#lines+1] = string.format("%2d. ---  $0  0", i) end
+		label.Text = table.concat(lines, "\n")
+		return
+	end
+	-- update entries for online players
+	for _, pl in ipairs(Players:GetPlayers()) do
+		local st = states[pl]
+		if st then updateLeaderboardEntry(pl, st) end
+	end
+	local ok, pages = pcall(function() return moneyStore:GetSortedAsync(false, 25) end)
+	if not ok or not pages then
+		label.Text = "SKY LEADERBOARD (offline)\nDataStore unavailable."
+		return
+	end
+	local page = pages:GetCurrentPage()
+	for rank, entry in ipairs(page) do
+		local uid = tonumber(string.match(entry.key, "u_(%d+)"))
+		local name = "Player"
+		if uid then pcall(function() name = Players:GetNameFromUserIdAsync(uid) end) end
+		local money = (entry.value or 0) / 100
+		local rebirths = 0
+		if rebirthStore then
+			local rok, rval = pcall(function() return rebirthStore:GetAsync(entry.key) end)
+			if rok and type(rval) == "number" then rebirths = rval end
+		end
+		lines[#lines+1] = string.format("%2d. %s  %s  %d", rank, name, Shared.money(money), rebirths)
+	end
+	-- local player rank if outside top 25
+	for _, pl in ipairs(Players:GetPlayers()) do
+		local st = states[pl]
+		if st then
+			local found = false
+			for _, entry in ipairs(page) do if entry.key == "u_" .. tostring(pl.UserId) then found = true; break end end
+			if not found then
+				local myMoney = st.lifeEarned or 0
+				lines[#lines+1] = string.format("You: %s  %s  %d rebirths (outside top 25)", pl.Name, Shared.money(myMoney), st.rebirths or 0)
+			end
+		end
+	end
+	label.Text = table.concat(lines, "\n")
+end
+
+task.spawn(function()
+	while true do
+		pcall(refreshSkyLeaderboard)
+		task.wait(60)
+	end
+end)
+pcall(refreshSkyLeaderboard)
 
 -- ================= TURBO ARCADE UPGRADE STATIONS (one per garage) =================
 -- Phase 4b: builds the Turbo Upgrade Station from the approved Lot 1 preview design

@@ -20,7 +20,7 @@ local fxEvent = remotes:WaitForChild("FxEvent")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local current = { claimed=false, cash=0, incomePerSec=0, activeCarCount=0, cars={}, padBusy=nil, storage="session", pityEpic=0, pityLegendary=0, spinCost=Shared.SPIN_COST, lastSpin=nil, hasGarage=false, playerHasLot=false, notice="", buys=0, rebirths=0, rebirthMultiplier=1, incomeMultiplier=1, rebirthCost=0, canRebirth=false, dailyStreak=0, dailyAvailable=false, dailyReward=0, quests={}, leaderboard={}, tutorialStep=99, tutorialText="", collection={}, maxCars=Shared.MAX_CARS, garageSlots=0, slotCost=Shared.GARAGE_SLOT_BASE_COST, passes={cash2x=false, slots=false, auto=false, vip=false}, shop={items={}, oddsText="", paidRandomRestricted=false}, boostSeconds=0 }
+local current = { claimed=false, cash=0, incomePerSec=0, activeCarCount=0, cars={}, padBusy=nil, storage="session", pityEpic=0, pityLegendary=0, spinCost=Shared.SPIN_COST, lastSpin=nil, hasGarage=false, playerHasLot=false, notice="", buys=0, rebirths=0, rebirthMultiplier=1, incomeMultiplier=1, rebirthCost=0, canRebirth=false, dailyStreak=0, dailyAvailable=false, dailyReward=0, quests={}, leaderboard={}, tutorialStep=99, tutorialText="", collection={}, maxCars=Shared.MAX_CARS, garageSlots=0, slotCost=Shared.GARAGE_SLOT_BASE_COST, passes={cash2x=false, slots=false, auto=false, vip=false, rebirth2x=false}, shop={items={}, oddsText="", paidRandomRestricted=false}, boostSeconds=0 }
 local lastSpinSequence, stateReceived, spinPending, revealActive = 0, false, false, false
 local dailyShownOnce = false
 local buyQty = 1
@@ -988,7 +988,7 @@ local function applyState(snapshot)
 	current.dailyStreak = tonumber(snapshot.dailyStreak) or 0; current.dailyAvailable = snapshot.dailyAvailable == true; current.dailyReward = tonumber(snapshot.dailyReward) or 0
 	current.quests = snapshot.quests or {}; current.leaderboard = snapshot.leaderboard or {}; current.tutorialStep = tonumber(snapshot.tutorialStep) or 99; current.tutorialText = tostring(snapshot.tutorialText or "")
 	current.collection = snapshot.collection or {}; current.maxCars = tonumber(snapshot.maxCars) or Shared.MAX_CARS; current.garageSlots = tonumber(snapshot.garageSlots) or 0; current.slotCost = tonumber(snapshot.slotCost) or Shared.GARAGE_SLOT_BASE_COST
-	current.passes = snapshot.passes or { cash2x = false, slots = false, auto = false, vip = false }
+	current.passes = snapshot.passes or { cash2x = false, slots = false, auto = false, vip = false, rebirth2x = false }
 	current.shop = snapshot.shop or { items = {}, oddsText = "", paidRandomRestricted = false }
 	current.boostSeconds = tonumber(snapshot.boostSeconds) or 0
 	settings.sfxVolume = math.clamp(tonumber(snapshot.sfxVolume) or settings.sfxVolume or 1, 0, 1)

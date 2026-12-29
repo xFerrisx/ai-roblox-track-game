@@ -3,7 +3,7 @@
 
 local Shared = {}
 
-Shared.VERSION = 7
+Shared.VERSION = 8
 Shared.AUTOSAVE_INTERVAL = 60
 Shared.SAVE_RETRIES = 3
 Shared.LOCK_TTL = 180
@@ -68,6 +68,7 @@ Shared.PASSES = {
 	{ key = "slots", name = "+10 Garage Slots", desc = "Hold 10 more cars in your garage.", passId = 0, priceRobux = 149, grant = "slots" },
 	{ key = "auto", name = "Auto-Upgrade", desc = "Auto-buys the next Income upgrade on one car when you can afford it.", passId = 0, priceRobux = 199, grant = "auto" },
 	{ key = "vip", name = "VIP Cosmetics", desc = "Gold VIP badge and gold car glow. Cosmetic only.", passId = 0, priceRobux = 79, grant = "vip" },
+	{ key = "rebirth2x", name = "2x Rebirth", desc = "Doubles the rebirth income multiplier.", passId = 0, priceRobux = 249, grant = "rebirth2x" },
 }
 Shared.EXTRA_GARAGE_SLOTS = 10
 Shared.CASH2X_MULT = 2
@@ -78,6 +79,11 @@ Shared.PRODUCTS = {
 	{ key = "cash_large", name = "$250,000 Cash", desc = "Cash pack. Cash can buy random cars.", productId = 0, priceRobux = 249, kind = "cash", amount = 250000, paidRandom = true },
 	{ key = "boost_2x", name = "2x Income Boost (15 min)", desc = "Temporary income boost for 15 minutes. Does not apply to selling.", productId = 0, priceRobux = 49, kind = "boost", seconds = 900, paidRandom = false },
 	{ key = "car_epic", name = "Direct Epic Car", desc = "One fixed Epic car. No random draw.", productId = 0, priceRobux = 199, kind = "car", tier = 3, paidRandom = false, direct = true },
+	{ key = "cash_starter", name = "$2,500 Cash", desc = "Starter cash pack.", productId = 0, priceRobux = 10, kind = "cash", amount = 2500, paidRandom = true },
+	{ key = "rebirth_robux", name = "Instant Rebirth", desc = "Performs one rebirth now if you are eligible.", productId = 0, priceRobux = 199, kind = "rebirth", paidRandom = false },
+	{ key = "roll_single", name = "1 Random Car Roll", desc = "One roll with the same pity and secret rules.", productId = 0, priceRobux = 49, kind = "roll", count = 1, paidRandom = true },
+	{ key = "roll_5", name = "5 Random Car Rolls", desc = "Five rolls with the same pity and secret rules.", productId = 0, priceRobux = 199, kind = "roll", count = 5, paidRandom = true },
+	{ key = "roll_10", name = "10 Random Car Rolls", desc = "Ten rolls with the same pity and secret rules.", productId = 0, priceRobux = 349, kind = "roll", count = 10, paidRandom = true },
 }
 Shared.BOOST_MULT = 2
 Shared.BOOST_SECONDS = 900
@@ -91,9 +97,9 @@ Shared.TIERS = {
 	{ id = "rare", name = "Rare", shortName = "Rare", chance = 0.25, speed = 88, income = 48, upgradeBase = 130, sellBase = 90, color = Color3.fromRGB(42, 126, 255), accent = Color3.fromRGB(156, 216, 255), effect = "glow" },
 	{ id = "epic", name = "Epic", shortName = "Epic", chance = 0.10, speed = 108, income = 82, upgradeBase = 280, sellBase = 200, color = Color3.fromRGB(151, 86, 255), accent = Color3.fromRGB(231, 197, 255), effect = "trail" },
 	{ id = "legendary", name = "Legendary", shortName = "Legendary", chance = 0.04, speed = 132, income = 140, upgradeBase = 600, sellBase = 500, color = Color3.fromRGB(255, 187, 38), accent = Color3.fromRGB(255, 247, 182), effect = "sparkle" },
-	{ id = "mythic", name = "Mythic", shortName = "Mythic", chance = 0.009, speed = 160, income = 240, upgradeBase = 1200, sellBase = 1500, color = Color3.fromRGB(255, 82, 204), accent = Color3.fromRGB(107, 246, 255), effect = "rainbow" },
-	{ id = "sul", name = "Super Ultra Legendary", shortName = "Super Ultra", chance = 0.001, speed = 200, income = 420, upgradeBase = 2400, sellBase = 5000, color = Color3.fromRGB(255, 72, 42), accent = Color3.fromRGB(255, 220, 80), effect = "storm" },
-	{ id = "secret", name = "Secret", shortName = "Secret", chance = 0.0002, speed = 230, income = 600, upgradeBase = 4000, sellBase = 10000, color = Color3.fromRGB(0, 255, 200), accent = Color3.fromRGB(255, 255, 255), effect = "secret" },
+	{ id = "mythic", name = "Mythic", shortName = "Mythic", chance = 0.008, speed = 160, income = 240, upgradeBase = 1200, sellBase = 1500, color = Color3.fromRGB(255, 82, 204), accent = Color3.fromRGB(107, 246, 255), effect = "rainbow" },
+	{ id = "sul", name = "Super Ultra Legendary", shortName = "Super Ultra", chance = 0.0005, speed = 200, income = 420, upgradeBase = 2400, sellBase = 5000, color = Color3.fromRGB(255, 72, 42), accent = Color3.fromRGB(255, 220, 80), effect = "storm" },
+	{ id = "secret", name = "Secret", shortName = "Secret", chance = 0.01, speed = 230, income = 600, upgradeBase = 4000, sellBase = 10000, color = Color3.fromRGB(0, 255, 200), accent = Color3.fromRGB(255, 255, 255), effect = "secret" },
 }
 
 Shared.TIER_BY_INDEX = {}
