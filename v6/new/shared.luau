@@ -3,7 +3,7 @@
 
 local Shared = {}
 
-Shared.VERSION = 11
+Shared.VERSION = 12
 Shared.AUTOSAVE_INTERVAL = 60
 Shared.SAVE_RETRIES = 3
 Shared.LOCK_TTL = 180
