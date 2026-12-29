@@ -992,6 +992,7 @@ local function startPlayer(player)
 			local amount = Shared.round2(rate * elapsed)
 			if Shared.isFinite(amount) and amount > 0 then
 				data.cash = Shared.round2(Shared.safeNumber((tonumber(data.cash) or 0) + amount, Shared.STARTING_CASH, 0, Shared.MAX_CASH)); state.cash = data.cash
+				state.lifeEarned = Shared.round2(Shared.safeNumber((state.lifeEarned or 0) + amount, 0, 0, Shared.MAX_CASH)); data.lifeEarned = state.lifeEarned
 				state.offlineReward = { amount = amount, seconds = elapsed, rate = Shared.round2(rate) }
 				state.notice = string.format("Welcome back! You earned %s while away (25%% of online income, up to 8 hours).", Shared.money(amount))
 				print(string.format("[Racing Tycoon] %s offline reward %s for %.1fs at %s/sec (25%% rate)", player.Name, Shared.money(amount), elapsed, Shared.money(Shared.round2(rate))))
@@ -1428,7 +1429,7 @@ RunService.Heartbeat:Connect(function(dt)
 							local curOther = (trackCumulative[other.waypointIndex] or 0) + (other.offset or 0)
 							local prevOther = prevProgress[other] or curOther
 							if curOther < prevOther then curOther = curOther + TRACK_TOTAL end
-							if prevOther > prevSix and cur >= curOther and not car._passedIds[other.id] then
+							if prevOther > prevSix and cur > curOther and not car._passedIds[other.id] then
 								car._passedIds[other.id] = true
 								car.lapPassCount = (car.lapPassCount or 0) + 1
 								local passGain = Shared.round2(6.70)
@@ -1668,7 +1669,7 @@ MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passI
 	end)
 end)
 
-print(string.format("[Racing Tycoon v4b] Server ready: %d lots, %d waypoints, track %.1f studs", #lots, TRACK_POINT_COUNT, TRACK_LENGTH))
+print(string.format("[Racing Tycoon v4c] Server ready: %d lots, %d waypoints, track %.1f studs", #lots, TRACK_POINT_COUNT, TRACK_LENGTH))
 
 -- ===== Sky leaderboard (Phase 6) =====
 local DataStoreService = game:GetService("DataStoreService")

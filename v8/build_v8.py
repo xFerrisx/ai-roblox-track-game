@@ -98,7 +98,7 @@ old_adv = ('\telseif car.status == "upgrading" then\n'
     '\t\tend\n'
     '\t\treturn 0\n')
 server = replace_once(server, old_adv, snippet("advance_upgrade.luau"), "server advanceCar upgrading")
-server = replace_once(server, 'print(string.format("[Racing Tycoon v6] Server ready', 'print(string.format("[Racing Tycoon v4b] Server ready', "server ready tag")
+server = replace_once(server, 'print(string.format("[Racing Tycoon v6] Server ready', 'print(string.format("[Racing Tycoon v4c] Server ready', "server ready tag")
 server = server.rstrip("\n") + "\n\n" + snippet("station.luau") + "\n" + snippet("decor.luau")
 io.open(os.path.join(OUT, "server.luau"), "w", encoding="utf-8", newline="\n").write(server)
 
